@@ -1,5 +1,5 @@
 # Copier writes this file. `uvx copier update` reads it to update the project from trellis.
-_commit: v0.20.2
+_commit: v0.22.0
 _src_path: https://github.com/265866/trellis.git
 architectures:
 - x86_64
@@ -21,5 +21,12 @@ kind: service
 license: MIT OR Apache-2.0
 other_interfaces: []
 project_name: spareline
+topics:
+- adb
+- android
+- react
+- rust
+- self-hosted
+- sms
 visibility: public
 web_ui: true
