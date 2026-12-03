@@ -20,10 +20,10 @@ RUN if [ "$TARGETARCH" != "$BUILDARCH" ]; then \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 COPY . .
-# The image's files are data, so the program the image runs stays the checked binary: none may be
-# a link or an ELF file, or land where the base image keeps its own files and directories, which
-# the copy would replace or give root's owner and mode, such as /usr/lib or /tmp. /usr/share and a
-# directory of the project's own, such as /app, are open to them.
+# The image's files are data, so they add no program to the image: none may be a link or an ELF
+# file, or land where the base image keeps its own files and directories, which the copy would
+# replace or give root's owner and mode, such as /usr/lib or /tmp. /usr/share and a directory of
+# the project's own, such as /app, are open to them.
 RUN files=crates/spareline/image; \
     if [ ! -d "$files" ]; then \
       echo "error: the image answer sets files: true, but $files doesn't exist" >&2; exit 1; \
@@ -59,8 +59,8 @@ RUN case "$TARGETARCH" in \
 # to the same mode, which the user can't enter.
 RUN install -D --mode=644 --target-directory=/licenses target/THIRD-PARTY-LICENSES.html target/THIRD-PARTY-LICENSES-WEB.txt LICENSE-MIT LICENSE-APACHE
 # What the image adds, from the image answer, gets the same treatment: readable by all and
-# writable by none but root, the working directory included. No file is executable, so all that
-# runs is the checked binary.
+# writable by none but root, the working directory included. No file is executable, so none of
+# them runs.
 RUN mkdir -p /files/app && cp -R crates/spareline/image/. /files/ \
       && find /files -type f -exec chmod a-x {} + && chmod -R u+rwX,go+rX,go-w /files
 
