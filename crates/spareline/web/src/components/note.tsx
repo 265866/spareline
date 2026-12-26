@@ -45,26 +45,30 @@ export function NoteEditor({
 		return number.note ? (
 			<div className="note">
 				<span className="note-text">{number.note}</span>
-				<IconButton
-					ref={(button) => {
-						pencil.current = button as HTMLButtonElement | null;
-					}}
-					size="sm"
-					label="Edit note"
-					icon={<Pencil size={12} />}
-					onClick={edit}
-				/>
+				<span className="note-pencil">
+					<IconButton
+						ref={(button) => {
+							pencil.current = button as HTMLButtonElement | null;
+						}}
+						size="sm"
+						label="Edit note"
+						icon={<Pencil size={12} />}
+						onClick={edit}
+					/>
+				</span>
 			</div>
 		) : (
-			<Button
-				ref={pencil}
-				size="sm"
-				variant="link"
-				icon={<Pencil size={12} />}
-				onClick={edit}
-			>
-				{placeholder}
-			</Button>
+			<span className="note-add">
+				<Button
+					ref={pencil}
+					size="sm"
+					variant="ghost"
+					icon={<Pencil size={12} />}
+					onClick={edit}
+				>
+					{placeholder}
+				</Button>
+			</span>
 		);
 	}
 	const save = () =>

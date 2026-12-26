@@ -4,6 +4,7 @@ import {
 	Callout,
 	confirm,
 	ErrorState,
+	MetaRow,
 	NeedsYouList,
 	RelativeTime,
 	useFormat,
@@ -149,22 +150,26 @@ export function PhoneMonitor({
 				</Callout>
 			)}
 			<div className="monitor-line">
-				{status.kind === "unchecked" ? (
-					<span className="muted">Policy not checked yet</span>
-				) : status.kind === "ok" ? (
-					<span className="policy-ok">
-						<ShieldCheck size={15} /> Policy OK
+				<MetaRow>
+					{status.kind === "unchecked" ? (
+						<span className="muted">Policy not checked yet</span>
+					) : status.kind === "ok" ? (
+						<span className="policy-ok">
+							<ShieldCheck size={15} /> Policy OK
+						</span>
+					) : (
+						<b>
+							Policy: {status.problems.length} problem
+							{status.problems.length === 1 ? "" : "s"}
+						</b>
+					)}
+					{status.kind === "ok" && (
 						<span className="muted">{status.rules} rules pass</span>
-					</span>
-				) : (
-					<b>
-						Policy: {status.problems.length} problem
-						{status.problems.length === 1 ? "" : "s"}
-					</b>
-				)}
-				{check && (
-					<RelativeTime className="muted" at={check.at} prefix="checked" />
-				)}
+					)}
+					{check && (
+						<RelativeTime className="muted" at={check.at} prefix="checked" />
+					)}
+				</MetaRow>
 				<span className="monitor-actions">
 					<Button
 						size="sm"

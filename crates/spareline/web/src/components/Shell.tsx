@@ -36,6 +36,10 @@ const NAV: NavItem[] = [
 	...PAGES,
 	{ label: "Settings", href: "/settings", icon: icon(Settings) },
 ];
+export const BRAND = {
+	name: "spareline",
+	mark: <Smartphone size={14} />,
+};
 // Settings, the theme and Sign out are in the menu on a phone.
 const PHONE_ITEMS: PhoneNavItem[] = [
 	...PAGES,
@@ -81,7 +85,7 @@ export function Shell({
 }) {
 	return (
 		<AppShell
-			brand={{ name: "spareline", mark: <Smartphone size={14} /> }}
+			brand={BRAND}
 			nav={NAV}
 			phoneItems={PHONE_ITEMS}
 			currentPath={path}

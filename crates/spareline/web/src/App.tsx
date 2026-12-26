@@ -16,7 +16,7 @@ import {
 	useDeviceEvents,
 	useResource,
 } from "./api";
-import { Shell } from "./components/Shell";
+import { BRAND, Shell } from "./components/Shell";
 import { LoginPage } from "./pages/Login";
 import { MessagesPage } from "./pages/Messages";
 import { NumberPage, NumbersPage } from "./pages/Numbers";
@@ -42,7 +42,7 @@ export function App() {
 		case "failed":
 			return (
 				<SignInScreen
-					brand="spareline"
+					brand={BRAND}
 					title="spareline did not load"
 					error={session.error}
 					action="Try again"

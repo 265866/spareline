@@ -64,6 +64,7 @@
 
 .account {
 	display: flex;
+	padding-inline-start: var(--pg-space-2);
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
@@ -90,6 +91,10 @@
 .form > .pg-callout,
 .form > .pg-list {
 	width: 100%;
+}
+
+.form-name {
+	flex: 0 1 280px;
 }
 
 .form-row {
@@ -119,6 +124,7 @@
 .number {
 	color: var(--pg-text);
 	font-weight: 500;
+	text-decoration: none;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -306,6 +312,21 @@
 	gap: var(--pg-space-1);
 }
 
+.override-form {
+	align-items: flex-start;
+}
+
+/* On the text's first line, though the buttons are taller than it. */
+.note-pencil,
+.note-add {
+	display: inline-flex;
+	margin-block: -5px;
+}
+
+.note-add {
+	margin-inline-start: calc(-1 * var(--pg-space-2));
+}
+
 .note-text {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
@@ -448,7 +469,12 @@
 	.text-file {
 		display: inline-flex;
 		align-items: center;
+		gap: var(--pg-space-1);
 		min-height: var(--pg-touch);
+	}
+
+	.note-add {
+		margin-block: 0;
 	}
 }
 
@@ -482,7 +508,9 @@
 }
 
 .screen-help {
+	align-self: center;
 	margin: 0;
+	text-align: center;
 	color: var(--pg-text-muted);
 	font-size: var(--pg-fs-table);
 }

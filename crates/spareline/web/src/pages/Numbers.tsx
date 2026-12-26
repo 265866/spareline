@@ -329,7 +329,7 @@ function NumberOverride({ number }: { number: NumberView }) {
 			</div>
 			{draft && !isManual && (
 				<form
-					className="form-row"
+					className="form-row override-form"
 					onSubmit={(event) => {
 						event.preventDefault();
 						void saveDraft(key, {
@@ -339,19 +339,21 @@ function NumberOverride({ number }: { number: NumberView }) {
 						});
 					}}
 				>
-					<FormField label="Correct number" width="md" error={error}>
-						<TextField
-							// Not when a page with a half-typed number opens again.
-							autoFocus={draft.text === ""}
-							inputMode="tel"
-							placeholder="+1 512 555 0101"
-							value={draft.text}
-							onValueChange={(value) => typeDraft(key, value)}
-							onKeyDown={(event) => {
-								if (event.key === "Escape") closeDraft(key);
-							}}
-						/>
-					</FormField>
+					<div className="form-name">
+						<FormField label="Correct number" hideLabel error={error}>
+							<TextField
+								// Not when a page with a half-typed number opens again.
+								autoFocus={draft.text === ""}
+								inputMode="tel"
+								placeholder="+1 512 555 0101"
+								value={draft.text}
+								onValueChange={(value) => typeDraft(key, value)}
+								onKeyDown={(event) => {
+									if (event.key === "Escape") closeDraft(key);
+								}}
+							/>
+						</FormField>
+					</div>
 					<Button type="submit" variant="primary" busy={running}>
 						Save
 					</Button>

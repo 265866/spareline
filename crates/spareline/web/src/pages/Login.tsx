@@ -1,5 +1,6 @@
 import { CodeText, FormField, SignInScreen, TextField } from "pergola";
 import { useState } from "react";
+import { BRAND } from "../components/Shell";
 
 export function LoginPage({
 	noUsers,
@@ -12,7 +13,7 @@ export function LoginPage({
 	const [password, setPassword] = useState("");
 	return (
 		<SignInScreen
-			brand="spareline"
+			brand={BRAND}
 			title="Sign in"
 			onSubmit={() => onSignIn(name, password)}
 			notice={

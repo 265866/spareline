@@ -125,18 +125,22 @@ export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
 					</Callout>
 				)}
 				<form onSubmit={create} className="form-row">
-					<FormField label="Name" width="md">
-						<TextField
-							required
-							maxLength={64}
-							placeholder="What uses it"
-							value={name}
-							onValueChange={setName}
-						/>
-					</FormField>
-					<FormField label="Access" width="sm">
-						<Select value={scope} onChange={setScope} options={SCOPES} />
-					</FormField>
+					<div className="form-name">
+						<FormField label="Name">
+							<TextField
+								required
+								maxLength={64}
+								placeholder="What uses it"
+								value={name}
+								onValueChange={setName}
+							/>
+						</FormField>
+					</div>
+					<div>
+						<FormField label="Access">
+							<Select value={scope} onChange={setScope} options={SCOPES} />
+						</FormField>
+					</div>
 					<Button
 						type="submit"
 						variant="primary"

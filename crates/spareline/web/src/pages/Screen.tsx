@@ -201,11 +201,6 @@ export function ScreenPage({ serial }: { serial: string }) {
 					{press("Home", <Circle size={13} />, KEY.home)}
 					{press("Recents", <Square size={13} />, KEY.recents)}
 				</div>
-				<p id="screen-help" className="screen-help">
-					Click or drag on the screen to touch, scroll to swipe. Click the
-					screen first to type; paste works. Every key goes to the phone, Tab
-					and Escape too. To leave the screen, press <Keys keys={LEAVE_KEYS} />.
-				</p>
 				<div
 					ref={surface}
 					role="application"
@@ -263,6 +258,11 @@ export function ScreenPage({ serial }: { serial: string }) {
 						</div>
 					)}
 				</div>
+				<p id="screen-help" className="screen-help">
+					Click or drag on the screen to touch, scroll to swipe. Click the
+					screen first to type; paste works. Every key goes to the phone, Tab
+					and Escape too. To leave the screen, press <Keys keys={LEAVE_KEYS} />.
+				</p>
 			</div>
 		</Page>
 	);
