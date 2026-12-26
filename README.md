@@ -35,7 +35,7 @@ reply or call, use the phone, or its screen from the browser.
 - **Daily backups** of the database and the server's adb key. MMS pictures aren't included. See
   [Backups](crates/spareline/deploy/podman/README.md#backups).
 
-[![The Messages page: the newest texts to three numbers, each with its sender, the number it went to and that number's note, such as a verification code and replies to a bike sale listing, all invented demo data](docs/screenshots/messages.png)](docs/web-app.md#screenshots)
+[![The Messages page: the newest texts to four numbers, each with its sender, the number it went to and that number's note, such as a photo of a bike for sale and a verification code, all invented demo data](docs/screenshots/messages.png)](docs/web-app.md#screenshots)
 
 See every page, on a desktop and on a phone, in [Screenshots](docs/web-app.md#screenshots).
 
