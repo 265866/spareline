@@ -45,6 +45,7 @@ function Attachment({ attachment }: { attachment: AttachmentView }) {
 // The carrier holds texts while a phone is out of service; a long gap
 // between sending and receiving is worth showing.
 function Held({ message }: { message: MessageView }) {
+	const format = useFormat();
 	if (!message.sentAt) return null;
 	const received = Date.parse(message.receivedAt);
 	if (!(received - Date.parse(message.sentAt) >= 10 * 60_000)) return null;
@@ -56,11 +57,21 @@ function Held({ message }: { message: MessageView }) {
 				now={received}
 				style="bare"
 				dateAfter={false}
-				titlePrefix="Sent"
 			/>{" "}
-			before it arrived
+			before it arrived, at {format.date(message.sentAt, "short")}
 		</span>
 	);
+}
+
+// When the server got it, once that is another minute than the phone's clock
+// says it arrived.
+function Stored({ message }: { message: MessageView }) {
+	const format = useFormat();
+	const [stored, received] = [message.ingestedAt, message.receivedAt].map(
+		(time) => format.date(time, "short"),
+	);
+	if (stored === received) return null;
+	return <span className="muted">stored {stored}</span>;
 }
 
 function To({ message: { number } }: { message: MessageView }) {
@@ -72,7 +83,7 @@ function To({ message: { number } }: { message: MessageView }) {
 					{number.e164 ? formatNumber(number.e164) : "number not detected"}
 				</AppLink>
 			) : (
-				"unassigned SIM"
+				"unassigned SIM, not known yet"
 			)}
 			{number?.note && <span className="text-note">{number.note}</span>}
 		</span>
@@ -94,8 +105,10 @@ function Text({
 				<RelativeTime
 					className="muted"
 					at={message.receivedAt}
+					exact="short"
 					titlePrefix="Received"
 				/>
+				<Stored message={message} />
 				<b>{sender(message.from)}</b>
 				{showNumber && <To message={message} />}
 			</div>

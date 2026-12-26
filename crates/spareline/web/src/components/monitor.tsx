@@ -154,12 +154,16 @@ export function PhoneMonitor({
 				) : status.kind === "ok" ? (
 					<span className="policy-ok">
 						<ShieldCheck size={15} /> Policy OK
+						<span className="muted">{status.rules} rules pass</span>
 					</span>
 				) : (
 					<b>
 						Policy: {status.problems.length} problem
 						{status.problems.length === 1 ? "" : "s"}
 					</b>
+				)}
+				{check && (
+					<RelativeTime className="muted" at={check.at} prefix="checked" />
 				)}
 				<span className="monitor-actions">
 					<Button

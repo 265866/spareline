@@ -99,6 +99,8 @@ function Loaded({
 				<Section title="Recent activity">
 					<Timeline
 						label="Recent activity"
+						time="both"
+						exact="short"
 						items={recent.slice(0, 8).map((event) => ({
 							id: String(event.id),
 							at: event.at,
@@ -127,7 +129,8 @@ function BatteryLine({ phone }: { phone: PhoneView }) {
 		<span className="battery">
 			<span data-bad={battery.level <= 15 || undefined}>
 				<Icon size={16} />
-				{battery.level}%
+				{battery.level}%{" "}
+				<span className="muted">{battery.status.replaceAll("_", " ")}</span>
 			</span>
 			<span data-bad={battery.temperatureC >= 45 || undefined}>
 				<Thermometer size={16} />
@@ -160,10 +163,20 @@ function PhoneCard({ phone }: { phone: PhoneView }) {
 			}
 			end={<PhoneStatusLabel phone={phone} />}
 			footer={
-				<RelativeTime
-					at={phone.healthAt ?? phone.firstSeenAt}
-					prefix={phone.healthAt ? "Updated" : "First seen"}
-				/>
+				<MetaRow>
+					<RelativeTime
+						at={phone.healthAt ?? phone.firstSeenAt}
+						prefix={phone.healthAt ? "Updated" : "First seen"}
+					/>
+					{phone.status === "offline" && phone.lastOnlineAt && (
+						<RelativeTime
+							at={phone.lastOnlineAt}
+							prefix="Last online"
+							dateAfter={0}
+							exact="short"
+						/>
+					)}
+				</MetaRow>
 			}
 		>
 			<div className="phone">
@@ -226,7 +239,13 @@ function PhoneCard({ phone }: { phone: PhoneView }) {
 	);
 }
 
-function Radio({ radio }: { radio: NonNullable<SlotView["radio"]> }) {
+function Radio({
+	radio,
+	carrier,
+}: {
+	radio: NonNullable<SlotView["radio"]>;
+	carrier: string | null | undefined;
+}) {
 	return (
 		<>
 			<StatusLabel
@@ -242,15 +261,20 @@ function Radio({ radio }: { radio: NonNullable<SlotView["radio"]> }) {
 			</StatusLabel>
 			<SignalBars level={radio.signalLevel} />
 			{radio.signalDbm !== null && (
-				<span className="muted">{radio.signalDbm} dBm</span>
+				<span className="muted">
+					{radio.signalType} {radio.signalDbm} dBm
+				</span>
+			)}
+			{radio.operator && radio.operator !== carrier && (
+				<span className="muted">on {radio.operator}</span>
 			)}
 			{radio.dataEnabled === true && (
 				<StatusLabel tone="danger" icon={<AlertTriangle size={12} />}>
-					Data on
+					Mobile data on
 				</StatusLabel>
 			)}
 			{radio.dataEnabled === false && (
-				<StatusLabel tone="neutral">Data off</StatusLabel>
+				<StatusLabel tone="neutral">Mobile data off</StatusLabel>
 			)}
 		</>
 	);
@@ -271,7 +295,7 @@ function SimRow({ slot }: { slot: SlotView }) {
 				slot.simState === "ABSENT" ? (
 					<span className="muted">Empty</span>
 				) : (
-					slot.radio && <Radio radio={slot.radio} />
+					slot.radio && <Radio radio={slot.radio} carrier={slot.sim?.carrier} />
 				)
 			}
 			detail={
