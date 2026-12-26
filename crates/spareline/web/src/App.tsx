@@ -106,12 +106,7 @@ function SignedIn({
 				<ScreensPage />
 			</Page>
 		);
-	else if (path === "/settings")
-		page = (
-			<Page title="Settings">
-				<SettingsPage name={name} />
-			</Page>
-		);
+	else if (path === "/settings") page = <SettingsPage name={name} />;
 	else
 		page = (
 			<Page

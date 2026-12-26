@@ -1,3 +1,4 @@
+import { cancelConfirm, clearToasts } from "pergola";
 import { useCallback, useEffect, useState } from "react";
 import {
 	ApiError,
@@ -8,8 +9,11 @@ import {
 	request,
 	SIGNED_OUT_EVENT,
 } from "./api";
+import { forgetNewKey } from "./components/keys";
+import { forgetDrafts } from "./drafts";
 import { object } from "./shape";
 import * as shapes from "./shapes";
+import { forgetTasks } from "./tasks";
 
 export type Session =
 	| { state: "loading" }
@@ -18,6 +22,19 @@ export type Session =
 	| { state: "signed-in"; name: string };
 
 const signedOut = object<{ noUsers?: boolean }>({});
+
+// Whose data, drafts and work this tab holds.
+let lastName: string | null = null;
+
+function forget(): void {
+	lastName = null;
+	cache.clear();
+	forgetTasks();
+	forgetDrafts();
+	forgetNewKey();
+	clearToasts();
+	cancelConfirm();
+}
 
 // Asks the server who is signed in.
 async function readSession(): Promise<Session> {
@@ -43,7 +60,10 @@ export function useSession() {
 
 	const refresh = useCallback(async () => {
 		try {
-			setSession(await readSession());
+			const session = await readSession();
+			if (session.state === "signed-in") lastName = session.name;
+			else if (session.state === "signed-out") cache.clear();
+			setSession(session);
 		} catch (reason) {
 			// A page that is already open stays; its next read asks again.
 			setSession((current) =>
@@ -66,7 +86,9 @@ export function useSession() {
 			method: "POST",
 			body: { name, password },
 		});
-		cache.clear();
+		// After a session that ended by itself, the same person goes on.
+		if (lastName !== result.user.name) forget();
+		lastName = result.user.name;
 		setSession({ state: "signed-in", name: result.user.name });
 	}, []);
 
@@ -76,7 +98,7 @@ export function useSession() {
 		} catch (error) {
 			if (!(error instanceof ApiError && error.status === 401)) throw error;
 		}
-		cache.clear();
+		forget();
 		setSession({ state: "signed-out", noUsers: false });
 	}, []);
 

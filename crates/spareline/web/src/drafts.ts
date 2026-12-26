@@ -1,0 +1,88 @@
+import { createStore } from "./store";
+import { dismissTask, isRunning, runTask } from "./tasks";
+
+// What is typed in an open editor. Drafts are kept by what they edit, above
+// the pages, so a search, a refresh or another page never loses one.
+export type Draft = {
+	// Tells an editor from one opened for the same thing later.
+	id: number;
+	// The text it started from, or that was saved since.
+	from: string;
+	text: string;
+};
+
+const drafts = createStore<ReadonlyMap<string, Draft>>(new Map());
+let opened = 0;
+
+function put(key: string, draft: Draft | null): void {
+	const next = new Map(drafts.get());
+	if (draft) next.set(key, draft);
+	else next.delete(key);
+	drafts.set(next);
+}
+
+const isEdited = (draft: Draft) => draft.text !== draft.from;
+
+export const useDrafts = drafts.use;
+export const useDraft = (key: string): Draft | undefined =>
+	drafts.use().get(key);
+export const useHasEdits = (): boolean =>
+	[...drafts.use().values()].some(isEdited);
+
+export function openDraft(key: string, text: string): void {
+	if (drafts.get().has(key)) return;
+	dismissTask(key);
+	opened += 1;
+	put(key, { id: opened, from: text, text });
+}
+
+export function typeDraft(key: string, text: string): void {
+	const draft = drafts.get().get(key);
+	if (draft) put(key, { ...draft, text });
+}
+
+export function closeDraft(key: string): void {
+	dismissTask(key);
+	put(key, null);
+}
+
+// Closes the editors nothing was typed in, as their page is left.
+export function closeUntouched(): void {
+	const kept = [...drafts.get()].filter(
+		([key, draft]) => isEdited(draft) || isRunning(key),
+	);
+	if (kept.length < drafts.get().size) drafts.set(new Map(kept));
+}
+
+export function forgetDrafts(): void {
+	drafts.set(new Map());
+}
+
+// Saves what is typed now, and closes the editor unless more was typed
+// meanwhile. A failure keeps the text.
+export function saveDraft(
+	key: string,
+	{
+		save,
+		failed,
+		isSeen,
+	}: {
+		save: (text: string) => Promise<unknown>;
+		failed: string;
+		isSeen: () => boolean;
+	},
+): Promise<void> {
+	const sent = drafts.get().get(key);
+	if (!sent) return Promise.resolve();
+	const isSame = () => drafts.get().get(key)?.id === sent.id;
+	return runTask(key, {
+		work: () => save(sent.text.trim()),
+		failed,
+		isSeen: () => isSame() && isSeen(),
+		done: () => {
+			const now = drafts.get().get(key);
+			if (!now || !isSame()) return;
+			put(key, now.text === sent.text ? null : { ...now, from: sent.text });
+		},
+	});
+}
