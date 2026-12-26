@@ -120,7 +120,7 @@ export function readAgain(): void {
 	else window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
-export function watchVisibility(): () => void {
+function watchVisibility(): () => void {
 	const onChange = () => {
 		if (document.hidden || !missed) return;
 		missed = false;

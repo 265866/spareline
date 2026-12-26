@@ -55,14 +55,14 @@ export function MonitorAlerts() {
 }
 
 type Action = "check" | "provision";
-const taskOf = (serial: string, action: Action) => `${action}:${serial}`;
+const keyOf = (serial: string, action: Action) => `${action}:${serial}`;
 const isSeen = () =>
 	location.pathname === "/" || location.pathname === "/phones";
 
 function act(serial: string, action: Action): void {
 	const other = action === "check" ? "provision" : "check";
-	dismissTask(taskOf(serial, other));
-	void runTask(taskOf(serial, action), {
+	dismissTask(keyOf(serial, other));
+	void runTask(keyOf(serial, action), {
 		work: async () => {
 			// A JSON body makes the request one a cross-site form cannot send.
 			const path = `/phones/${encodeURIComponent(serial)}/${action}`;
@@ -119,8 +119,8 @@ export function PhoneMonitor({
 }) {
 	const monitor = useStatus();
 	const format = useFormat();
-	const checking = useTask(taskOf(serial, "check"));
-	const provisioning = useTask(taskOf(serial, "provision"));
+	const checking = useTask(keyOf(serial, "check"));
+	const provisioning = useTask(keyOf(serial, "provision"));
 	const entry = monitor.data?.phones.find((phone) => phone.serial === serial);
 	const profile = monitor.data?.profile ?? null;
 	if (!entry || !profile) return null;
@@ -216,7 +216,7 @@ export function PhoneMonitor({
 							key={action}
 							tone="danger"
 							look="line"
-							onDismiss={() => dismissTask(taskOf(serial, action))}
+							onDismiss={() => dismissTask(keyOf(serial, action))}
 						>
 							{error}
 						</Callout>

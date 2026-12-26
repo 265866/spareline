@@ -49,7 +49,13 @@ export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 	return (
 		<Page
 			title="Phones"
-			meta={list ? `${online} of ${list.length} online` : "Loading…"}
+			meta={
+				list
+					? `${online} of ${list.length} online`
+					: phones.error
+						? undefined
+						: "Loading…"
+			}
 		>
 			{phones.error && (
 				<ErrorState

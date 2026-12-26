@@ -10,6 +10,7 @@ import {
 	useState,
 } from "react";
 import { type PhoneView, useResource } from "../api";
+import { isLeaveKey, LEAVE_KEYS } from "../leave-key";
 import { phoneModel, phoneNumbers } from "../phone-names";
 import { ScreenStream, type StreamState } from "../screen-stream";
 import * as shapes from "../shapes";
@@ -87,19 +88,6 @@ function StreamBadge({
 		default:
 			return <StatusLabel tone="neutral">Paused</StatusLabel>;
 	}
-}
-
-// Shown beside the screen, which sends every other key to the phone. The
-// page never sends a key held with Control, so the phone loses nothing.
-const LEAVE_KEYS = "Control+m";
-
-function isLeaveKey(event: KeyboardEvent): boolean {
-	if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
-		return false;
-	// Where the keyboard writes another script, the key in M's place counts.
-	return /^[a-z]$/i.test(event.key)
-		? event.key.toLowerCase() === "m"
-		: event.code === "KeyM";
 }
 
 export function ScreenPage({ serial }: { serial: string }) {

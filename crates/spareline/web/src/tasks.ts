@@ -18,10 +18,9 @@ function put(key: string, task: Task | null): void {
 	tasks.set(next);
 }
 
+export const taskOf = (key: string): Task => tasks.get().get(key) ?? IDLE;
 export const useTask = (key: string): Task => tasks.use().get(key) ?? IDLE;
-
-export const isRunning = (key: string): boolean =>
-	tasks.get().get(key)?.running === true;
+export const isRunning = (key: string): boolean => taskOf(key).running;
 
 // Forgets why the last try failed.
 export function dismissTask(key: string): void {

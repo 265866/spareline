@@ -27,7 +27,9 @@ export function ScreensPage() {
 			meta={
 				list
 					? `${online.length} of ${list.length} phones online. Open a phone to see and control its screen.`
-					: "Loading…"
+					: error
+						? undefined
+						: "Loading…"
 			}
 		>
 			{error && (

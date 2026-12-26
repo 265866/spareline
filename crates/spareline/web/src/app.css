@@ -88,6 +88,7 @@
 	gap: var(--pg-space-3);
 }
 
+.form-row,
 .form > .pg-callout,
 .form > .pg-list {
 	width: 100%;

@@ -23,6 +23,8 @@ function put(key: string, draft: Draft | null): void {
 
 const isEdited = (draft: Draft) => draft.text !== draft.from;
 
+export const draftOf = (key: string): Draft | undefined =>
+	drafts.get().get(key);
 export const useDrafts = drafts.use;
 export const useDraft = (key: string): Draft | undefined =>
 	drafts.use().get(key);
@@ -37,7 +39,7 @@ export function openDraft(key: string, text: string): void {
 }
 
 export function typeDraft(key: string, text: string): void {
-	const draft = drafts.get().get(key);
+	const draft = draftOf(key);
 	if (draft) put(key, { ...draft, text });
 }
 
@@ -72,15 +74,15 @@ export function saveDraft(
 		isSeen: () => boolean;
 	},
 ): Promise<void> {
-	const sent = drafts.get().get(key);
+	const sent = draftOf(key);
 	if (!sent) return Promise.resolve();
-	const isSame = () => drafts.get().get(key)?.id === sent.id;
+	const isSame = () => draftOf(key)?.id === sent.id;
 	return runTask(key, {
 		work: () => save(sent.text.trim()),
 		failed,
 		isSeen: () => isSame() && isSeen(),
 		done: () => {
-			const now = drafts.get().get(key);
+			const now = draftOf(key);
 			if (!now || !isSame()) return;
 			put(key, now.text === sent.text ? null : { ...now, from: sent.text });
 		},
