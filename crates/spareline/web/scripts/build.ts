@@ -77,6 +77,19 @@ async function buildStyles(temp: string): Promise<string> {
 	return `/assets/${name}`;
 }
 
+// Has the browser fetch what the first script imports along with it, not
+// once it has read that script.
+function preloads(html: string): string {
+	const entry = /<script type="module"[^>]* src="\/([^"]+)"/.exec(html)?.[1];
+	if (!entry) throw new Error("index.html has no script");
+	const code = readFileSync(join(outdir, entry), "utf8");
+	return new Bun.Transpiler({ loader: "js" })
+		.scanImports(code)
+		.filter(({ kind }) => kind === "import-statement")
+		.map(({ path }) => `<link rel="modulepreload" crossorigin href="${path}">`)
+		.join("");
+}
+
 const temp = mkdtempSync(join(tmpdir(), "spareline-web-"));
 try {
 	rmSync(outdir, { recursive: true, force: true });
@@ -84,6 +97,7 @@ try {
 		entrypoints: [join(root, "index.html")],
 		target: "browser",
 		sourcemap: "linked",
+		splitting: true,
 		naming: {
 			entry: "[name].[ext]",
 			chunk: "assets/[name]-[hash].[ext]",
@@ -96,7 +110,10 @@ try {
 	});
 	const page = join(outdir, "index.html");
 	const styles = await buildStyles(temp);
-	const html = readFileSync(page, "utf8").replace("./src/app.css", styles);
+	const built = readFileSync(page, "utf8");
+	const html = built
+		.replace("./src/app.css", styles)
+		.replace("</head>", `${preloads(built)}</head>`);
 	if (!html.includes(`href="${styles}"`))
 		throw new Error("index.html does not link the stylesheet");
 	writeFileSync(page, html);

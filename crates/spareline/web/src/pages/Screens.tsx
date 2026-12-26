@@ -1,9 +1,14 @@
 import { MonitorPlay, MonitorSmartphone } from "lucide-react";
 import { Card, EmptyState, ErrorState, Page, Skeleton } from "pergola";
+import { useEffect } from "react";
 import { type PhoneView, useResource } from "../api";
 import { PhoneStatusLabel } from "../components/status";
 import { phoneModel, phoneNumbers } from "../phone-names";
 import * as shapes from "../shapes";
+
+// The live screen brings the video code, which no other page needs.
+export const loadScreenPage = () =>
+	import("./Screen").then(({ ScreenPage }) => ({ default: ScreenPage }));
 
 // Every phone as a static tile. Nothing streams until a tile is opened.
 export function ScreensPage() {
@@ -12,6 +17,8 @@ export function ScreensPage() {
 		shapes.phones,
 	);
 	const list = data?.phones;
+	// So a tile opens at once. One that cannot load says so when it is opened.
+	useEffect(() => void loadScreenPage().catch(() => {}), []);
 	const online = list?.filter((phone) => phone.status === "online") ?? [];
 	const others = list?.filter((phone) => phone.status !== "online") ?? [];
 	return (
