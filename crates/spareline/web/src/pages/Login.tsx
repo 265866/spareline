@@ -1,14 +1,19 @@
 import { CodeText, FormField, SignInScreen, TextField } from "pergola";
 import { useState } from "react";
 import { BRAND } from "../components/Shell";
+import { useHasEdits } from "../drafts";
 
 export function LoginPage({
 	noUsers,
+	ranOut,
 	onSignIn,
 }: {
 	noUsers: boolean;
+	// The last session ended without a sign-out.
+	ranOut: boolean;
 	onSignIn: (name: string, password: string) => Promise<void>;
 }) {
+	const hasEdits = useHasEdits();
 	const [name, setName] = useState("");
 	const [password, setPassword] = useState("");
 	return (
@@ -16,6 +21,11 @@ export function LoginPage({
 			brand={BRAND}
 			title="Sign in"
 			onSubmit={() => onSignIn(name, password)}
+			error={
+				ranOut
+					? `Your session ended. Sign in again.${hasEdits ? " What you typed is kept." : ""}`
+					: null
+			}
 			notice={
 				noUsers && (
 					<>

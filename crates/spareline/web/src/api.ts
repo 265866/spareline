@@ -1,8 +1,7 @@
 import { createPollCache, usePoll } from "pergola";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DeviceEventView } from "./api-types";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { onSessionEnd, SessionOver, thisPerson, thisSession } from "./account";
 import { BadAnswer, type Shape } from "./shape";
-import { deviceEvent } from "./shapes";
 
 export type {
 	ApiKeyView,
@@ -15,12 +14,9 @@ export type {
 	StatusView,
 } from "./api-types";
 
-// Window events re-dispatched from the one EventSource (useDeviceEvents).
-export const MESSAGE_EVENT = "message-event";
-export const STREAM_OPEN_EVENT = "stream-open";
 // Something changed on the server, so every read on screen is out of date.
 const CHANGED_EVENT = "device-event";
-// A request was refused for want of a session (see useSession).
+// The session of this tab was refused (see useSession).
 export const SIGNED_OUT_EVENT = "signed-out";
 
 export class ApiError extends Error {
@@ -32,25 +28,44 @@ export class ApiError extends Error {
 	}
 }
 
+// A write whose answer does not say what came of it: lost, broken, or about
+// something else than was asked for.
+export class Unclear extends Error {}
+
 export const errorText = (reason: unknown): string =>
 	reason instanceof Error ? reason.message : String(reason);
 
-type Init = { method?: string; body?: unknown; signal?: AbortSignal };
+export type Init = {
+	method?: string;
+	body?: unknown;
+	signal?: AbortSignal;
+	// Milliseconds until the server counts as out of reach. Null waits.
+	limit?: number | null;
+};
+
+const LIMIT_MS = 20_000;
 
 export async function request(
 	path: string,
-	{ method = "GET", body, signal }: Init = {},
+	{ method = "GET", body, signal, limit = LIMIT_MS }: Init = {},
 ): Promise<Response> {
+	const late = limit === null ? null : AbortSignal.timeout(limit);
+	const signals = [signal, late].filter((one) => one != null);
 	try {
 		return await fetch(`/api/v1${path}`, {
 			method,
-			signal,
+			signal: signals.length > 0 ? AbortSignal.any(signals) : undefined,
 			headers: body === undefined ? {} : { "content-type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
 	} catch (reason) {
 		if (signal?.aborted) throw reason;
-		throw new ApiError(0, "The server cannot be reached.");
+		throw new ApiError(
+			0,
+			late?.aborted
+				? "The server took too long to answer."
+				: "The server cannot be reached.",
+		);
 	}
 }
 
@@ -60,48 +75,81 @@ export function readJson(response: Response): Promise<unknown> {
 	});
 }
 
-// What the server answers, once it holds what the page needs.
+async function refusal(response: Response): Promise<ApiError> {
+	const text = await response.text().catch(() => "");
+	let message = text;
+	try {
+		message = (JSON.parse(text) as { error?: string }).error ?? text;
+	} catch {
+		// Not JSON; keep the text.
+	}
+	return new ApiError(response.status, message || response.statusText);
+}
+
+// Has the page ask who is signed in (see useSession), when something hints
+// that the session ended.
+export const recheckSession = (): void =>
+	void window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+
+// A refusal of an older session says nothing about this one.
+function refused(session: number): void {
+	if (session === thisSession()) recheckSession();
+}
+
+// Reads what the server answers, once it holds what the page needs. An
+// answer to an older session changes nothing.
 export async function api<T>(
 	path: string,
 	shape: Shape<T>,
 	init: Init = {},
 ): Promise<T> {
+	const session = thisSession();
+	const over = () => {
+		if (session !== thisSession())
+			throw new SessionOver("The session ended before the answer came.");
+	};
 	const response = await request(path, init);
+	over();
 	if (!response.ok) {
-		if (response.status === 401 && path !== "/auth/login")
-			window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
-		const text = await response.text();
-		let message = text;
-		try {
-			message = (JSON.parse(text) as { error?: string }).error ?? text;
-		} catch {
-			// Not JSON; keep the text.
-		}
-		throw new ApiError(response.status, message || response.statusText);
+		if (response.status === 401) refused(session);
+		throw await refusal(response);
 	}
-	return shape(await readJson(response), "");
+	const answer = await readJson(response);
+	over();
+	return shape(answer, "");
 }
 
-// Asks for a change. An answer that does not confirm it is a failure that
-// may still have changed something, so the page says that and reads again.
-export async function send<T>(
+// Asks for a change. It is done only when `prove` finds in the answer what
+// was asked for. Only a refusal, from 400 to 499, says that nothing changed.
+export async function send<T, Done extends T>(
 	path: string,
 	shape: Shape<T>,
+	prove: (answer: T) => answer is Done,
 	init: Init & { method: string },
-): Promise<T> {
+): Promise<Done> {
+	const [session, person] = [thisSession(), thisPerson()];
+	const response = await request(path, init).catch((reason: unknown) => {
+		throw new Unclear(errorText(reason));
+	});
+	if (person !== thisPerson())
+		throw new SessionOver("The session ended before the answer came.");
+	if (response.status === 401) refused(session);
+	if (!response.ok) {
+		const error = await refusal(response);
+		throw response.status < 500 ? error : new Unclear(error.message);
+	}
 	try {
-		return await api(path, shape, init);
+		const answer = shape(await readJson(response), "");
+		if (prove(answer)) return answer;
 	} catch (reason) {
 		if (!(reason instanceof BadAnswer)) throw reason;
-		readAgain();
-		throw new Error(
-			"The server's answer does not say whether it worked. It may have changed something.",
-		);
 	}
+	throw new Unclear("The server's answer does not confirm it.");
 }
 
 // Every answer read so far, by its path. In memory only.
 export const cache = createPollCache();
+onSessionEnd(() => cache.clear());
 
 export type Resource<T> = {
 	data: T | undefined;
@@ -120,14 +168,10 @@ export function readAgain(): void {
 	else window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
-function watchVisibility(): () => void {
-	const onChange = () => {
-		if (document.hidden || !missed) return;
-		missed = false;
-		window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: "shown" }));
-	};
-	document.addEventListener("visibilitychange", onChange);
-	return () => document.removeEventListener("visibilitychange", onChange);
+export function readMissed(): void {
+	if (document.hidden || !missed) return;
+	missed = false;
+	window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: "shown" }));
 }
 
 // A poll reads by itself when its tab shows again, unless it read this
@@ -150,7 +194,7 @@ export function confirmed<T>(path: string, change: (data: T) => T): void {
 }
 
 // Fetches `path`, refetches `every` so many milliseconds while the tab
-// shows, and whenever a device event or a text arrives (see useDeviceEvents).
+// shows, and whenever the server says that something changed.
 export function useResource<T>(
 	path: string,
 	shape: Shape<T>,
@@ -158,7 +202,7 @@ export function useResource<T>(
 ): Resource<T> {
 	const poll = usePoll<T>({
 		key: path,
-		read: ({ signal }) => api(path, shape, { signal }),
+		read: ({ signal }) => api(path, shape, { signal, limit: null }),
 		every,
 		cache,
 	});
@@ -190,61 +234,4 @@ export function useResource<T>(
 		errorStatus: poll.error instanceof ApiError ? poll.error.status : null,
 		reload: () => void reload().catch(() => {}),
 	};
-}
-
-// The event's data, or nothing when the page cannot read it.
-function parsed<T>(event: Event, shape: Shape<T>): T | null {
-	try {
-		return shape(JSON.parse((event as MessageEvent<string>).data), "");
-	} catch {
-		return null;
-	}
-}
-
-// One EventSource for the whole page, carrying device events and texts. A
-// burst of either makes every useResource refetch once; each text also sends
-// a MESSAGE_EVENT, and STREAM_OPEN_EVENT tells message lists to catch up
-// after a reconnect.
-export function useDeviceEvents(): {
-	// False once the stream stopped, and not while it first opens.
-	connected: boolean;
-	recent: DeviceEventView[];
-} {
-	const [connected, setConnected] = useState(true);
-	const [recent, setRecent] = useState<DeviceEventView[]>([]);
-	useEffect(() => {
-		// The stream starts with the newest 20 device events and new texts; on
-		// reconnect the browser sends Last-Event-ID ("<deviceEventId>:<seq>")
-		// and the server resumes both after it.
-		const source = new EventSource(
-			"/api/v1/events?types=device,message&latest=20",
-		);
-		let refetch: ReturnType<typeof setTimeout> | undefined;
-		// One refetch for a burst of events, such as the replay.
-		const refetchSoon = () => {
-			clearTimeout(refetch);
-			refetch = setTimeout(readAgain, 100);
-		};
-		source.onopen = () => {
-			setConnected(true);
-			window.dispatchEvent(new Event(STREAM_OPEN_EVENT));
-		};
-		source.onerror = () => setConnected(false);
-		source.addEventListener("device", (message) => {
-			const event = parsed(message, deviceEvent);
-			if (event) setRecent((events) => [event, ...events].slice(0, 20));
-			refetchSoon();
-		});
-		source.addEventListener("message", () => {
-			window.dispatchEvent(new Event(MESSAGE_EVENT));
-			refetchSoon();
-		});
-		const unwatch = watchVisibility();
-		return () => {
-			unwatch();
-			clearTimeout(refetch);
-			source.close();
-		};
-	}, []);
-	return { connected, recent };
 }

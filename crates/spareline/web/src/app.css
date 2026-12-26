@@ -391,16 +391,11 @@
 	overflow-wrap: anywhere;
 }
 
-.text-times {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 var(--pg-space-3);
-	font-size: var(--pg-fs-table);
-}
-
 .text-from b,
 .text-main > b {
+	max-width: 100%;
 	font-weight: 500;
+	overflow-wrap: anywhere;
 }
 
 .text-from > .muted {
@@ -470,10 +465,6 @@
 		gap: 0 var(--pg-space-3);
 		width: auto;
 	}
-
-	.text-times {
-		width: 100%;
-	}
 }
 
 @media (pointer: coarse) {
@@ -516,17 +507,12 @@
 .screen-controls {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--pg-space-2);
 }
 
-.screen-help > span {
-	display: block;
-}
-
 .screen-help {
-	align-self: center;
 	margin: 0;
-	text-align: center;
 	color: var(--pg-text-muted);
 	font-size: var(--pg-fs-table);
 }
@@ -546,14 +532,21 @@
 	outline-offset: 2px;
 }
 
-/* The whole phone fits between the strip and the bar at the bottom, below
-   the title and the controls. */
+/* The whole phone fits between the controls and the bar at the bottom. */
 .screen-surface > canvas {
 	display: block;
 	max-width: 100%;
 	max-height: max(
-		240px,
-		calc(100dvh - var(--pg-sticky-top) - var(--pg-bottom-inset) - 13rem)
+		120px,
+		calc(
+			100dvh -
+			var(--screen-top) -
+			var(--pg-bottom-inset) -
+			env(safe-area-inset-bottom) -
+			2 *
+			var(--pg-space-2) -
+			4px
+		)
 	);
 	border-radius: var(--pg-radius-sm);
 	touch-action: none;
@@ -570,4 +563,110 @@
 	padding: var(--pg-space-5);
 	color: #b0b0b0;
 	text-align: center;
+}
+
+/* ---------- Times ---------- */
+
+.when {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: help;
+}
+
+.when:focus-visible {
+	border-radius: var(--pg-radius-sm);
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+.when-tip {
+	position: fixed;
+	z-index: var(--pg-z-popup);
+	display: grid;
+	grid-template-columns: auto auto;
+	gap: 2px var(--pg-space-2);
+	max-width: calc(100vw - 16px);
+	padding: var(--pg-space-1) var(--pg-space-2);
+	border: 1px solid var(--pg-line-strong);
+	border-radius: var(--pg-radius-sm);
+	background: var(--pg-surface);
+	box-shadow: var(--pg-shadow);
+	color: var(--pg-text);
+	font: 400 var(--pg-fs-meta) / var(--pg-lh-body) var(--pg-font);
+	pointer-events: none;
+}
+
+/* ---------- Alerts ---------- */
+
+.alert {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0 var(--pg-space-2);
+	min-height: var(--pg-row);
+	padding: 5px var(--pg-space-3);
+	font-size: var(--pg-fs-body);
+}
+
+.alert + .alert {
+	border-top: 1px solid var(--pg-line);
+}
+
+.alert > svg {
+	color: var(--pg-warning);
+}
+
+.alert[data-severity="critical"] > svg {
+	color: var(--pg-danger);
+}
+
+.alert[data-severity="info"] > svg {
+	color: var(--pg-text-muted);
+}
+
+.alert-text {
+	overflow: hidden;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--pg-text);
+	font: inherit;
+	font-weight: 500;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.alert-text[aria-expanded="true"] {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.alert-text:focus-visible {
+	border-radius: var(--pg-radius-sm);
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+.alert-facts {
+	display: flex;
+	align-items: center;
+	gap: var(--pg-space-2);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-table);
+}
+
+@container pg-content (max-width: 760px) {
+	.alert {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+
+	.alert-facts {
+		grid-column: 2;
+	}
 }

@@ -1,3 +1,4 @@
+import { onForget } from "./account";
 import { createStore } from "./store";
 import { dismissTask, isRunning, runTask } from "./tasks";
 
@@ -12,6 +13,7 @@ export type Draft = {
 };
 
 const drafts = createStore<ReadonlyMap<string, Draft>>(new Map());
+onForget(() => drafts.set(new Map()));
 let opened = 0;
 
 function put(key: string, draft: Draft | null): void {
@@ -56,20 +58,19 @@ export function closeUntouched(): void {
 	if (kept.length < drafts.get().size) drafts.set(new Map(kept));
 }
 
-export function forgetDrafts(): void {
-	drafts.set(new Map());
-}
-
 // Saves what is typed now, and closes the editor unless more was typed
 // meanwhile. A failure keeps the text.
 export function saveDraft(
 	key: string,
 	{
 		save,
+		settle,
 		failed,
 		isSeen,
 	}: {
 		save: (text: string) => Promise<unknown>;
+		// See Work: what came of a save whose answer was unclear.
+		settle: (text: string) => Promise<true | null>;
 		failed: string;
 		isSeen: () => boolean;
 	},
@@ -77,8 +78,9 @@ export function saveDraft(
 	const sent = draftOf(key);
 	if (!sent) return Promise.resolve();
 	const isSame = () => draftOf(key)?.id === sent.id;
-	return runTask(key, {
+	return runTask<unknown>(key, {
 		work: () => save(sent.text.trim()),
+		settle: () => settle(sent.text.trim()),
 		failed,
 		isSeen: () => isSame() && isSeen(),
 		done: () => {

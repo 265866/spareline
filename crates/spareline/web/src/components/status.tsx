@@ -1,6 +1,7 @@
-import { RelativeTime, StatusLabel } from "pergola";
+import { StatusLabel } from "pergola";
 import type { NumberView, PhoneView } from "../api";
 import { SERVICE_LABEL } from "../format";
+import { Ago } from "./when";
 
 // Four bars, filled up to Android's 0-4 signal level.
 export function SignalBars({ level }: { level: number }) {
@@ -36,7 +37,7 @@ export function PhoneStatusLabel({ phone }: { phone: PhoneView }) {
 					{phone.lastOnlineAt && (
 						<>
 							{" "}
-							· seen <RelativeTime at={phone.lastOnlineAt} />
+							· seen <Ago at={phone.lastOnlineAt} label="Last online" />
 						</>
 					)}
 				</StatusLabel>

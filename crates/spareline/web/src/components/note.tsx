@@ -10,7 +10,7 @@ import {
 	useDraft,
 } from "../drafts";
 import { formatNumber } from "../format";
-import { saveNumber, showsNumber } from "../numbers";
+import { isNoteOpen, saveNumber, settleNumber } from "../numbers";
 import { useTask } from "../tasks";
 
 export const noteKey = (id: number) => `note:${id}`;
@@ -26,7 +26,7 @@ export function NoteEditor({
 }) {
 	const key = noteKey(number.id);
 	const draft = useDraft(key);
-	const { running, error } = useTask(key);
+	const { running, error, unclear } = useTask(key);
 	const pencil = useRef<HTMLButtonElement>(null);
 	const box = useRef<HTMLTextAreaElement>(null);
 	const wasOpen = useRef(draft !== undefined);
@@ -74,8 +74,9 @@ export function NoteEditor({
 	const save = () =>
 		void saveDraft(key, {
 			save: (note) => saveNumber(number.id, { note }),
+			settle: (note) => settleNumber(number.id, { note }),
 			failed: `Could not save the note of ${formatNumber(number.e164)}`,
-			isSeen: () => showsNumber(number.id),
+			isSeen: () => isNoteOpen(number.id),
 		});
 	return (
 		<div className="note-editor">
@@ -111,9 +112,9 @@ export function NoteEditor({
 					onClick={() => closeDraft(key)}
 				/>
 			</div>
-			{error && (
+			{(error ?? unclear) && (
 				<p role="alert" className="failed">
-					{error}
+					{error ?? unclear}
 				</p>
 			)}
 		</div>

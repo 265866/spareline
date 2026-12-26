@@ -1,6 +1,7 @@
 import { Smartphone } from "lucide-react";
 import {
 	Button,
+	ConfirmHost,
 	confirm,
 	EmptyState,
 	ErrorBoundary,
@@ -9,18 +10,15 @@ import {
 	Page,
 	SignInScreen,
 	Spinner,
+	ToastHost,
 	toast,
 	useUnsavedGuard,
 } from "pergola";
-import { lazy, type ReactNode, Suspense } from "react";
-import {
-	errorText,
-	type StatusView,
-	useDeviceEvents,
-	useResource,
-} from "./api";
+import { lazy, type ReactNode, Suspense, useLayoutEffect } from "react";
+import { errorText, type StatusView, useResource } from "./api";
 import { BRAND, Shell } from "./components/Shell";
 import { useHasEdits } from "./drafts";
+import { useDeviceEvents } from "./events";
 import { LoginPage } from "./pages/Login";
 import { MessagesPage } from "./pages/Messages";
 import { NumberPage, NumbersPage } from "./pages/Numbers";
@@ -28,14 +26,33 @@ import { PhonesPage } from "./pages/Phones";
 import { loadScreenPage, ScreensPage } from "./pages/Screens";
 import { SettingsPage } from "./pages/Settings";
 import { useLocation } from "./router";
-import { useSession } from "./session";
+import { type Session, useSession } from "./session";
 import * as shapes from "./shapes";
-import { StatusContext } from "./status";
+import { latestStatus, StatusContext } from "./status";
+import { isAnyOpen } from "./tasks";
 
 const ScreenPage = lazy(loadScreenPage);
 
 export function App() {
 	const { session, refresh, signIn, signOut } = useSession();
+	// Drafts outlast a change of page and a session that ran out, and not the
+	// tab.
+	useUnsavedGuard(useHasEdits(), { what: "a half-typed edit", when: "close" });
+	return (
+		<>
+			{pageFor(session, refresh, signIn, signOut)}
+			<ToastHost />
+			<ConfirmHost />
+		</>
+	);
+}
+
+function pageFor(
+	session: Session,
+	refresh: () => Promise<void>,
+	signIn: (name: string, password: string) => Promise<void>,
+	signOut: () => Promise<void>,
+): ReactNode {
 	switch (session.state) {
 		case "loading":
 			return (
@@ -54,7 +71,13 @@ export function App() {
 				/>
 			);
 		case "signed-out":
-			return <LoginPage noUsers={session.noUsers} onSignIn={signIn} />;
+			return (
+				<LoginPage
+					noUsers={session.noUsers}
+					ranOut={session.ranOut}
+					onSignIn={signIn}
+				/>
+			);
 		case "signed-in":
 			return <SignedIn name={session.name} onSignOut={signOut} />;
 	}
@@ -83,11 +106,21 @@ function decoded(part: string): string {
 }
 
 async function leave(signOut: () => Promise<void>): Promise<void> {
+	const loses = hasUnsaved("close");
+	const isWorking = isAnyOpen();
 	if (
-		hasUnsaved("close") &&
+		(loses || isWorking) &&
 		!(await confirm({
-			title: "Sign out and lose what you typed?",
-			body: "A note or a number is not saved yet.",
+			title: loses
+				? "Sign out and lose what you typed?"
+				: "Sign out before this has ended?",
+			body: [
+				loses && "A note or a number is not saved yet.",
+				isWorking &&
+					"Something you asked for is still under way. How it ends will not be shown.",
+			]
+				.filter(Boolean)
+				.join(" "),
 			action: "Sign out",
 			tone: "danger",
 		}))
@@ -115,16 +148,18 @@ function SignedIn({
 	const url = useLocation();
 	const path = url.pathname;
 	const search = url.searchParams.get("q");
-	const { connected, recent } = useDeviceEvents();
+	const { isPaused, recent } = useDeviceEvents();
 	const status = useResource<StatusView>("/status", shapes.status);
-	// Drafts outlast a change of page, and not the tab.
-	useUnsavedGuard(useHasEdits(), { what: "a half-typed edit", when: "close" });
+	const { data } = status;
+	useLayoutEffect(() => {
+		if (data) latestStatus.set(data);
+	}, [data]);
 	const number = /^\/numbers\/([^/]+)$/.exec(path)?.[1];
 	const screen = /^\/screens\/([^/]+)$/.exec(path)?.[1];
 
 	let page: ReactNode;
 	if (path === "/" || path === "/phones") page = <PhonesPage recent={recent} />;
-	else if (number) page = <NumberPage key={number} id={decoded(number)} />;
+	else if (number) page = <NumberPage name={decoded(number)} />;
 	else if (path === "/numbers") page = <NumbersPage search={search} />;
 	else if (path === "/messages") page = <MessagesPage search={search} />;
 	else if (screen) page = <ScreenPage key={screen} serial={decoded(screen)} />;
@@ -149,7 +184,7 @@ function SignedIn({
 			name={name}
 			path={path}
 			adb={status.data?.adb}
-			connected={connected}
+			isPaused={isPaused}
 			onSignOut={() => void leave(onSignOut)}
 		>
 			<StatusContext value={status}>

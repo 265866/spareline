@@ -1,17 +1,11 @@
 import { Paperclip } from "lucide-react";
-import {
-	ErrorState,
-	List,
-	LoadMore,
-	RelativeTime,
-	Skeleton,
-	useFormat,
-} from "pergola";
+import { ErrorState, List, LoadMore, Skeleton, useFormat } from "pergola";
 import type { ReactNode } from "react";
 import type { AttachmentView, MessageView } from "../api";
-import { formatNumber } from "../format";
-import type { Messages } from "../messages";
+import { ago, formatNumber } from "../format";
+import { identity, type Messages } from "../messages";
 import { AppLink } from "../router";
+import { Ago, When } from "./when";
 
 // Senders are leads' numbers, which stay visible; short codes and names are
 // shown as the phone reports them.
@@ -45,33 +39,19 @@ function Attachment({ attachment }: { attachment: AttachmentView }) {
 // The carrier holds texts while a phone is out of service; a long gap
 // between sending and receiving is worth showing.
 function Held({ message }: { message: MessageView }) {
-	const format = useFormat();
-	if (!message.sentAt) return null;
-	const received = Date.parse(message.receivedAt);
-	if (!(received - Date.parse(message.sentAt) >= 10 * 60_000)) return null;
+	const { sentAt, receivedAt } = message;
+	if (!sentAt) return null;
+	const received = Date.parse(receivedAt);
+	if (received - Date.parse(sentAt) < 10 * 60_000) return null;
 	return (
 		<span className="warned">
 			sent{" "}
-			<RelativeTime
-				at={message.sentAt}
-				now={received}
-				style="bare"
-				dateAfter={false}
-			/>{" "}
-			before it arrived, at {format.date(message.sentAt, "short")}
+			<When exact={[{ label: "Sent", at: sentAt }]}>
+				{ago(sentAt, received).replace(" ago", "")}
+			</When>{" "}
+			before it arrived
 		</span>
 	);
-}
-
-// When the server got it, once that is another minute than the phone's clock
-// says it arrived.
-function Stored({ message }: { message: MessageView }) {
-	const format = useFormat();
-	const [stored, received] = [message.ingestedAt, message.receivedAt].map(
-		(time) => format.date(time, "short"),
-	);
-	if (stored === received) return null;
-	return <span className="muted">stored {stored}</span>;
 }
 
 function To({ message: { number } }: { message: MessageView }) {
@@ -102,16 +82,13 @@ function Text({
 	return (
 		<li className="text" data-fresh={isFresh || undefined}>
 			<div className="text-from">
-				<div className="text-times">
-					{" "}
-					<RelativeTime
-						className="muted"
+				<span className="muted">
+					<Ago
 						at={message.receivedAt}
-						exact="short"
-						titlePrefix="Received"
+						label="Received (phone clock)"
+						more={[{ label: "Stored", at: message.ingestedAt }]}
 					/>
-					<Stored message={message} />
-				</div>{" "}
+				</span>
 				<b>{sender(message.from)}</b>
 				{showNumber && <To message={message} />}
 			</div>
@@ -162,17 +139,18 @@ export function TextList({
 				<List framed label={label}>
 					{texts.messages.map((message) => (
 						<Text
-							key={message.seq}
+							key={identity(message)}
 							message={message}
-							isFresh={texts.fresh.has(message.seq)}
+							isFresh={texts.fresh.has(identity(message))}
 							showNumber={showNumber}
 						/>
 					))}
 				</List>
 			)}
-			{texts.loadOlder && (
+			{texts.hadOlder && (
 				<LoadMore
 					label="Show older texts"
+					end="That was the oldest text"
 					onMore={texts.loadOlder}
 					busy={texts.loadingOlder}
 					error={texts.olderError}

@@ -10,18 +10,16 @@ import {
 import {
 	AppShell,
 	Button,
-	ConfirmHost,
 	IconButton,
 	type NavItem,
 	type PhoneNavItem,
-	RelativeTime,
 	RouteFocus,
 	StatusDot,
 	StatusLabel,
-	ToastHost,
 } from "pergola";
 import type { ReactNode } from "react";
 import type { StatusView } from "../api";
+import { Ago } from "./when";
 
 // Pergola sizes the icons of its own class, larger on a phone.
 const icon = (Icon: LucideIcon) => <Icon size={16} className="pg-icon" />;
@@ -48,10 +46,10 @@ const PHONE_ITEMS: PhoneNavItem[] = [
 
 function Connection({
 	adb,
-	connected,
+	isPaused,
 }: {
 	adb: StatusView["adb"] | undefined;
-	connected: boolean;
+	isPaused: boolean;
 }) {
 	return (
 		<>
@@ -60,7 +58,7 @@ function Connection({
 					{adb.reachable ? "adb connected" : "adb unreachable"}
 				</StatusLabel>
 			)}
-			{!connected && (
+			{isPaused && (
 				<StatusLabel tone="warning">Live updates paused</StatusLabel>
 			)}
 		</>
@@ -72,14 +70,14 @@ export function Shell({
 	name,
 	path,
 	adb,
-	connected,
+	isPaused,
 	onSignOut,
 	children,
 }: {
 	name: string;
 	path: string;
 	adb: StatusView["adb"] | undefined;
-	connected: boolean;
+	isPaused: boolean;
 	onSignOut: () => void;
 	children: ReactNode;
 }) {
@@ -103,7 +101,7 @@ export function Shell({
 								/>
 							</span>
 						)}
-						{!connected && (
+						{isPaused && (
 							<span data-tip="Live updates paused">
 								<StatusDot tone="warning" label="Live updates paused" />
 							</span>
@@ -111,19 +109,19 @@ export function Shell({
 					</div>
 				) : (
 					<div className="sidebar-status">
-						<Connection adb={adb} connected={connected} />
+						<Connection adb={adb} isPaused={isPaused} />
 						{adb?.reachable && adb.version !== null && (
 							<span>adb protocol {adb.version}</span>
 						)}
 					</div>
 				)
 			}
-			phoneStatus={<Connection adb={adb} connected={connected} />}
+			phoneStatus={<Connection adb={adb} isPaused={isPaused} />}
 			banner={
 				adb && !adb.reachable ? (
 					<div className="adb-banner">
 						<b>
-							adb unreachable since <RelativeTime at={adb.since} />
+							adb unreachable since <Ago at={adb.since} label="Since" />
 						</b>
 						{adb.error && <span>{adb.error}</span>}
 					</div>
@@ -155,8 +153,6 @@ export function Shell({
 				<>
 					{/* Where the page scrolls to is the router's. */}
 					<RouteFocus path={path} scroll={false} />
-					<ToastHost />
-					<ConfirmHost />
 				</>
 			}
 		>

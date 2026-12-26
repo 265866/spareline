@@ -10,33 +10,32 @@ import {
 	List,
 	ListRow,
 	MetaRow,
-	RelativeTime,
 	Section,
 	Select,
 	TextField,
 	toast,
 } from "pergola";
 import { type FormEvent, useEffect, useState } from "react";
-import { type ApiKeyView, confirmed, send, useResource } from "../api";
+import { type ApiKeyView, useResource } from "../api";
+import {
+	CREATE,
+	createKey,
+	dismissLostKey,
+	KEYS,
+	type Keys,
+	lostKey,
+	newKeys,
+	revokeKey,
+	type Scope,
+} from "../key-actions";
 import * as shapes from "../shapes";
-import { createStore } from "../store";
-import { dismissTask, runTask, useTask } from "../tasks";
+import { dismissTask, useTask } from "../tasks";
+import { Ago } from "./when";
 
-type Scope = "read" | "full";
-type Keys = { keys: ApiKeyView[] };
-
-const PATH = "/api-keys";
-const CREATE = "create-key";
 const SCOPES = [
 	{ value: "read", label: "Read only" },
 	{ value: "full", label: "Full" },
 ] as const satisfies { value: Scope; label: string }[];
-
-// A key that was just made. The server never tells it again, so it waits
-// here until the page that shows it is left.
-const created = createStore<{ key: string; name: string } | null>(null);
-
-export const forgetNewKey = () => created.set(null);
 
 function askToRevoke(key: ApiKeyView): void {
 	void confirm({
@@ -44,61 +43,78 @@ function askToRevoke(key: ApiKeyView): void {
 		body: "Scripts using it stop working at once.",
 		action: "Revoke key",
 		tone: "danger",
-		onConfirm: async () => {
-			const path = `${PATH}/${key.id}`;
-			const { revokedAt } = await send(path, shapes.revokedApiKey, {
-				method: "DELETE",
-			});
-			confirmed<Keys>(PATH, ({ keys }) => ({
-				keys: keys.map((one) =>
-					one.id === key.id ? { ...one, revokedAt } : one,
-				),
-			}));
-		},
+		onConfirm: () => revokeKey(key),
 	});
+}
+
+// A creation whose answer was lost, once the list was read again.
+function LostKeyNote() {
+	const lost = lostKey.use();
+	if (!lost) return null;
+	const { name, found } = lost;
+	return (
+		<Callout
+			tone="warning"
+			announce="soon"
+			title={
+				found.length > 0
+					? `A key may have been created, and its value was lost`
+					: `Nobody knows whether "${name}" was created`
+			}
+			action={
+				<Button size="sm" onClick={dismissLostKey}>
+					I have looked
+				</Button>
+			}
+		>
+			{found.length > 0 ? (
+				<>
+					New since you tried:{" "}
+					{found.map((key) => `"${key.name}" (${key.prefix}…)`).join(", ")}. If
+					nobody else made it, revoke it, then create another.
+				</>
+			) : (
+				"No new key is in the list. Look again in a moment before you create another."
+			)}
+		</Callout>
+	);
 }
 
 // Creating, listing, and revoking API keys. A new key is shown once.
 export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
-	const keys = useResource<Keys>(PATH, shapes.apiKeys, 60_000);
+	const keys = useResource<Keys>(KEYS, shapes.apiKeys, 60_000);
 	const [name, setName] = useState("");
 	const [scope, setScope] = useState<Scope>("read");
-	const { running, error } = useTask(CREATE);
-	const newKey = created.use();
+	const { running, error, unclear } = useTask(CREATE);
+	const created = newKeys.use();
+	const lost = lostKey.use();
 	useEffect(
 		() => () => {
-			forgetNewKey();
-			dismissTask(CREATE);
+			newKeys.set([]);
+			if (!lostKey.get()) dismissTask(CREATE);
 		},
 		[],
 	);
 
 	const create = (event: FormEvent) => {
 		event.preventDefault();
-		void runTask(CREATE, {
-			work: () =>
-				send(PATH, shapes.newApiKey, {
-					method: "POST",
-					body: { name, scope },
-				}),
-			failed: "Could not create the key",
-			isSeen,
-			done: ({ key, apiKey }) => {
-				created.set({ key, name: apiKey.name });
-				setName((now) => (now === name ? "" : now));
-				confirmed<Keys>(PATH, (list) => ({
-					keys: [apiKey, ...list.keys.filter((one) => one.id !== apiKey.id)],
-				}));
-				if (!isSeen())
-					toast({
-						tone: "warning",
-						about: CREATE,
-						title: `Key "${apiKey.name}" created`,
-						detail: "It is shown once, on the Settings page.",
-						action: { id: "open", label: "Show it", href: "/settings" },
-					});
+		void createKey(
+			{ name, scope },
+			{
+				isSeen,
+				done: ({ apiKey }) => {
+					setName((now) => (now === name ? "" : now));
+					if (!isSeen())
+						toast({
+							tone: "warning",
+							about: CREATE,
+							title: `Key "${apiKey.name}" created`,
+							detail: "It is shown once, on the Settings page.",
+							action: { id: "open", label: "Show it", href: "/settings" },
+						});
+				},
 			},
-		});
+		);
 	};
 
 	const active = keys.data?.keys.filter((key) => !key.revokedAt) ?? [];
@@ -112,18 +128,18 @@ export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
 					also edit, set phones up, and open screens. Keys cannot manage keys or
 					passwords.
 				</p>
-				{newKey && (
+				{created.map(({ key, apiKey }) => (
 					<Callout
+						key={apiKey.id}
 						tone="ok"
 						announce="soon"
-						title={`Key "${newKey.name}" created. Copy it now: it is not shown again.`}
-						action={
-							<CopyButton value={newKey.key} label="Copy the key" showLabel />
-						}
+						title={`Key "${apiKey.name}" created. Copy it now: it is not shown again.`}
+						action={<CopyButton value={key} label="Copy the key" showLabel />}
 					>
-						<CodeText selectAll>{newKey.key}</CodeText>
+						<CodeText selectAll>{key}</CodeText>
 					</Callout>
-				)}
+				))}
+				<LostKeyNote />
 				<form onSubmit={create} className="form-row">
 					<div className="form-name">
 						<FormField label="Name">
@@ -146,11 +162,17 @@ export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
 						variant="primary"
 						icon={<KeyRound size={14} />}
 						busy={running}
+						disabled={lost !== null}
 					>
 						Create key
 					</Button>
 				</form>
 				{error && <Callout tone="danger">{error}</Callout>}
+				{unclear && (
+					<Callout tone="warning" announce="soon">
+						{unclear}
+					</Callout>
+				)}
 				{keys.error && (
 					<ErrorState
 						look="line"
@@ -170,11 +192,13 @@ export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
 									<MetaRow>
 										{key.scope === "read" ? "read only" : key.scope}
 										{key.user}
-										<RelativeTime
-											at={key.lastUsedAt}
-											prefix="used"
-											fallback="never used"
-										/>
+										{key.lastUsedAt ? (
+											<span>
+												used <Ago at={key.lastUsedAt} label="Last used" />
+											</span>
+										) : (
+											"never used"
+										)}
 									</MetaRow>
 								}
 								actions={

@@ -9,18 +9,24 @@ import {
 	FilterBar,
 	FormField,
 	Page,
-	RelativeTime,
 	SearchField,
 	Section,
 	Skeleton,
 	type TableColumn,
 	TextField,
 } from "pergola";
-import { useEffect, useMemo } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import { type NumberView, useResource } from "../api";
 import { NoteEditor, noteKey } from "../components/note";
 import { Service } from "../components/status";
 import { TextList } from "../components/texts";
+import { Ago } from "../components/when";
 import {
 	closeDraft,
 	closeUntouched,
@@ -32,8 +38,17 @@ import {
 } from "../drafts";
 import { formatNumber } from "../format";
 import { useMessages } from "../messages";
-import { NUMBERS, numberPath, saveNumber, showsNumber } from "../numbers";
-import { AppLink, setQuery } from "../router";
+import {
+	isNumberOpen,
+	NUMBERS,
+	numberNamed,
+	numberOf,
+	numberPath,
+	saveNumber,
+	settleNumber,
+} from "../numbers";
+import { isRecordId } from "../phone-number";
+import { AppLink, replacePath, setQuery } from "../router";
 import { visibleNumbers } from "../search";
 import * as shapes from "../shapes";
 import { runTask, useTask } from "../tasks";
@@ -45,8 +60,8 @@ function Where({ number }: { number: NumberView }) {
 		<span className="where">
 			{number.phone.removedAt ? (
 				<span className="warned">
-					SIM removed <RelativeTime at={number.phone.removedAt} /> (was in{" "}
-					{phone})
+					SIM removed <Ago at={number.phone.removedAt} label="Removed" /> (was
+					in {phone})
 				</span>
 			) : (
 				<span>{phone}</span>
@@ -197,18 +212,70 @@ export function NumbersPage({ search }: { search: string | null }) {
 	);
 }
 
-export function NumberPage({ id }: { id: string }) {
+// An address may name a number by its record's id, or by the number itself,
+// which can move to another record. The second is only a way to the first.
+export function NumberPage({ name }: { name: string }) {
+	return isRecordId(name) ? (
+		<RecordPage key={name} id={Number(name)} />
+	) : (
+		<NamedNumberPage key={name} name={name} />
+	);
+}
+
+function NamedNumberPage({ name }: { name: string }) {
+	const { data, error, errorStatus, reload } = useResource<NumberView>(
+		numberPath(name),
+		numberNamed(name),
+	);
+	useEffect(() => {
+		if (data) replacePath(numberPath(data.id));
+	}, [data]);
+	return (
+		<NumberFrame title="Number">
+			{error ? (
+				<ErrorState
+					title="Could not load this number"
+					error={error}
+					onRetry={errorStatus === 404 ? undefined : reload}
+				/>
+			) : (
+				<Skeleton lines={6} />
+			)}
+		</NumberFrame>
+	);
+}
+
+function NumberFrame({
+	title,
+	status,
+	children,
+}: {
+	title: string;
+	status?: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<Page
+			title={title}
+			crumbs={[{ label: "Numbers", href: NUMBERS }]}
+			back={{ href: NUMBERS, label: "Numbers" }}
+			status={status}
+		>
+			{children}
+		</Page>
+	);
+}
+
+function RecordPage({ id }: { id: number }) {
 	const { data, error, errorStatus, reload } = useResource<NumberView>(
 		numberPath(id),
-		shapes.numberView,
+		numberOf(id),
 	);
 	useEffect(() => closeUntouched, []);
 	const name = data?.e164 ? formatNumber(data.e164) : "Number not detected";
 	return (
-		<Page
+		<NumberFrame
 			title={data ? name : "Number"}
-			crumbs={[{ label: "Numbers", href: NUMBERS }]}
-			back={{ href: NUMBERS, label: "Numbers" }}
 			status={data && <Service number={data} />}
 		>
 			{error && (
@@ -242,13 +309,13 @@ export function NumberPage({ id }: { id: string }) {
 					<NumberTexts id={id} />
 				</>
 			)}
-		</Page>
+		</NumberFrame>
 	);
 }
 
 // Every text to this number, newest first, live.
-function NumberTexts({ id }: { id: string }) {
-	const texts = useMessages(`${numberPath(id)}/messages`);
+function NumberTexts({ id }: { id: number }) {
+	const texts = useMessages(`${numberPath(id)}/messages`, { numberId: id });
 	return (
 		<Section
 			title="Texts"
@@ -279,12 +346,23 @@ function NumberTexts({ id }: { id: string }) {
 
 // The detected number is used unless the owner types a correction.
 function NumberOverride({ number }: { number: NumberView }) {
-	const key = `e164:${number.id}`;
+	const { id } = number;
+	const key = `e164:${id}`;
 	const draft = useDraft(key);
-	const { running, error } = useTask(key);
-	const isSeen = () => showsNumber(number.id);
-	const failed = "Could not change the number";
+	const { running, error, unclear } = useTask(key);
+	const start = useRef<HTMLButtonElement>(null);
+	const isOpen = draft !== undefined;
+	const wasOpen = useRef(isOpen);
+	// Closing gives focus back, unless it is somewhere else by now.
+	useLayoutEffect(() => {
+		if (wasOpen.current && !isOpen && document.activeElement === document.body)
+			start.current?.focus();
+		wasOpen.current = isOpen;
+	}, [isOpen]);
+	const isSeen = () => isNumberOpen(id);
+	const failed = `Could not change ${formatNumber(number.e164)}`;
 	const isManual = number.source === "manual";
+	const trouble = error ?? unclear;
 	return (
 		<div className="override">
 			<div className="override-line">
@@ -299,11 +377,13 @@ function NumberOverride({ number }: { number: NumberView }) {
 							.
 						</span>
 						<Button
+							ref={start}
 							variant="link"
 							busy={running}
 							onClick={() =>
-								void runTask(key, {
-									work: () => saveNumber(number.id, { e164: null }),
+								void runTask<unknown>(key, {
+									work: () => saveNumber(id, { e164: null }),
+									settle: () => settleNumber(id, { e164: null }),
 									failed,
 									isSeen,
 								})
@@ -320,27 +400,32 @@ function NumberOverride({ number }: { number: NumberView }) {
 								: "The SIM does not report its number."}
 						</span>
 						{!draft && (
-							<Button variant="link" onClick={() => openDraft(key, "")}>
+							<Button
+								ref={start}
+								variant="link"
+								onClick={() => openDraft(key, "")}
+							>
 								{number.source === "none" ? "Enter the number" : "Correct it"}
 							</Button>
 						)}
 					</>
 				)}
 			</div>
-			{draft && !isManual && (
+			{draft && (
 				<form
 					className="form-row override-form"
 					onSubmit={(event) => {
 						event.preventDefault();
 						void saveDraft(key, {
-							save: (e164) => saveNumber(number.id, { e164 }),
+							save: (e164) => saveNumber(id, { e164 }),
+							settle: (e164) => settleNumber(id, { e164 }),
 							failed,
 							isSeen,
 						});
 					}}
 				>
 					<div className="form-name">
-						<FormField label="Correct number" hideLabel error={error}>
+						<FormField label="Correct number" hideLabel error={trouble}>
 							<TextField
 								// Not when a page with a half-typed number opens again.
 								autoFocus={draft.text === ""}
@@ -362,9 +447,9 @@ function NumberOverride({ number }: { number: NumberView }) {
 					</Button>
 				</form>
 			)}
-			{error && (!draft || isManual) && (
+			{trouble && !draft && (
 				<p role="alert" className="failed">
-					{error}
+					{trouble}
 				</p>
 			)}
 		</div>

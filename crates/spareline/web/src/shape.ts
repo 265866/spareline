@@ -19,6 +19,19 @@ export const number: Shape<number> = (value, at) =>
 		? value
 		: refuse(at, "a number");
 
+// An id, a place in a list or a count.
+export const integer: Shape<number> = (value, at) =>
+	Number.isSafeInteger(value) && (value as number) >= 0
+		? (value as number)
+		: refuse(at, "a whole number");
+
+export const time: Shape<string> = (value, at) =>
+	typeof value === "string" &&
+	/^\d{4}-\d\d-\d\dT/.test(value) &&
+	!Number.isNaN(Date.parse(value))
+		? value
+		: refuse(at, "a time");
+
 export const flag: Shape<boolean> = (value, at) =>
 	typeof value === "boolean" ? value : refuse(at, "true or false");
 

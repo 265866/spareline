@@ -13,7 +13,7 @@ import { send } from "../api";
 import { ApiKeys } from "../components/keys";
 import { done } from "../shapes";
 import { createStore } from "../store";
-import { dismissTask, runTask, useTask } from "../tasks";
+import { dismissTask, runTask, taskOf, useTask } from "../tasks";
 
 const isSeen = () => location.pathname === "/settings";
 
@@ -35,12 +35,12 @@ const changed = createStore(false);
 function PasswordForm({ name }: { name: string }) {
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
-	const { running, error } = useTask(PASSWORD);
+	const { running, error, unclear } = useTask(PASSWORD);
 	const isChanged = changed.use();
 	useEffect(
 		() => () => {
 			changed.set(false);
-			dismissTask(PASSWORD);
+			if (!taskOf(PASSWORD).unclear) dismissTask(PASSWORD);
 		},
 		[],
 	);
@@ -50,10 +50,15 @@ function PasswordForm({ name }: { name: string }) {
 		changed.set(false);
 		void runTask(PASSWORD, {
 			work: () =>
-				send("/auth/password", done, {
-					method: "POST",
-					body: { current, next },
-				}),
+				send(
+					"/auth/password",
+					done,
+					(answer): answer is { ok: true } => answer.ok,
+					{
+						method: "POST",
+						body: { current, next },
+					},
+				),
 			failed: "Could not change the password",
 			isSeen,
 			done: () => {
@@ -106,7 +111,25 @@ function PasswordForm({ name }: { name: string }) {
 						{CHANGED}
 					</Callout>
 				)}
-				<Button type="submit" variant="primary" busy={running}>
+				{unclear && (
+					<Callout
+						tone="warning"
+						announce="soon"
+						action={
+							<Button size="sm" onClick={() => dismissTask(PASSWORD)}>
+								I understand
+							</Button>
+						}
+					>
+						{unclear} To find out, sign out and sign in with the new password.
+					</Callout>
+				)}
+				<Button
+					type="submit"
+					variant="primary"
+					busy={running}
+					disabled={unclear !== null}
+				>
 					Change password
 				</Button>
 			</form>

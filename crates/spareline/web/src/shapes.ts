@@ -23,6 +23,7 @@ import type {
 } from "./api-types";
 import {
 	flag,
+	integer,
 	list,
 	nullable,
 	number,
@@ -30,13 +31,14 @@ import {
 	refuse,
 	state,
 	text,
+	time,
 	word,
 } from "./shape";
 
 const severity = word<Severity>(["critical", "warning", "info"], "warning");
 
 const radio = object<RadioView>({
-	slot: number,
+	slot: integer,
 	voice: state<RadioView["voice"]>(),
 	operator: nullable(text),
 	signalLevel: number,
@@ -53,14 +55,14 @@ const battery = object<BatteryView>({
 });
 
 const numberSummary = {
-	id: number,
+	id: integer,
 	e164: nullable(text),
 	source: state<NumberSummaryView["source"]>(),
 	note: text,
 };
 
 const slot = object<SlotView>({
-	slot: number,
+	slot: integer,
 	simState: nullable(text),
 	radio: nullable(radio),
 	sim: nullable(
@@ -80,11 +82,11 @@ const phone = object<PhoneView>({
 	imeis: list(text),
 	status: state<PhoneView["status"]>(),
 	adbState: text,
-	firstSeenAt: text,
-	lastOnlineAt: nullable(text),
+	firstSeenAt: time,
+	lastOnlineAt: nullable(time),
 	battery: nullable(battery),
 	slots: list(slot),
-	healthAt: nullable(text),
+	healthAt: nullable(time),
 	warnings: list(text),
 	probeError: nullable(text),
 });
@@ -105,8 +107,8 @@ export const numberView = object<NumberView>({
 		object<NonNullable<NumberView["phone"]>>({
 			serial: text,
 			model: nullable(text),
-			slot: number,
-			removedAt: nullable(text),
+			slot: integer,
+			removedAt: nullable(time),
 		}),
 	),
 	phoneStatus: nullable(state<NonNullable<NumberView["phoneStatus"]>>()),
@@ -129,14 +131,15 @@ const rule = object<RuleResultView>({
 });
 
 export const checkReport = object<CheckReportView>({
-	at: text,
+	at: time,
+	reason: state<CheckReportView["reason"]>(),
 	results: list(rule),
 	usage: list(
 		object<SimUsageView>({
-			subId: number,
-			slot: nullable(number),
-			rx: number,
-			tx: number,
+			subId: integer,
+			slot: nullable(integer),
+			rx: integer,
+			tx: integer,
 			over: flag,
 		}),
 	),
@@ -144,7 +147,8 @@ export const checkReport = object<CheckReportView>({
 });
 
 export const provisionReport = object<ProvisionReportView>({
-	at: text,
+	at: time,
+	results: list(rule),
 	ok: flag,
 	error: nullable(text),
 });
@@ -155,14 +159,14 @@ const alert = object<AlertView>({
 	serial: text,
 	severity,
 	message: text,
-	since: text,
+	since: time,
 });
 
 export const status = object<StatusView>({
 	adb: object<StatusView["adb"]>({
 		reachable: flag,
 		version: nullable(number),
-		since: text,
+		since: time,
 		error: nullable(text),
 	}),
 	phones: list(
@@ -190,20 +194,20 @@ export const status = object<StatusView>({
 });
 
 export const deviceEvent = object<DeviceEventView>({
-	id: number,
+	id: integer,
 	serial: nullable(text),
-	at: text,
+	at: time,
 	kind: text,
 });
 
 const message = object<MessageView>({
-	seq: number,
+	seq: integer,
 	provider: state<MessageView["provider"]>(),
-	providerId: number,
+	providerId: integer,
 	phone: text,
 	number: nullable(
 		object<NonNullable<MessageView["number"]>>({
-			id: number,
+			id: integer,
 			e164: nullable(text),
 			note: text,
 		}),
@@ -211,14 +215,14 @@ const message = object<MessageView>({
 	from: nullable(text),
 	body: text,
 	subject: nullable(text),
-	sentAt: nullable(text),
-	receivedAt: text,
-	ingestedAt: text,
+	sentAt: nullable(time),
+	receivedAt: time,
+	ingestedAt: time,
 	attachments: list(
 		object<AttachmentView>({
-			id: number,
+			id: integer,
 			contentType: text,
-			size: number,
+			size: integer,
 			filename: nullable(text),
 			url: text,
 		}),
@@ -227,18 +231,18 @@ const message = object<MessageView>({
 
 export const messagePage = object<MessagePageView>({
 	messages: list(message),
-	cursor: number,
+	cursor: integer,
 });
 
-const apiKey = object<ApiKeyView>({
-	id: number,
+export const apiKey = object<ApiKeyView>({
+	id: integer,
 	user: text,
 	name: text,
 	scope: state<ApiKeyView["scope"]>(),
 	prefix: text,
-	createdAt: text,
-	lastUsedAt: nullable(text),
-	revokedAt: nullable(text),
+	createdAt: time,
+	lastUsedAt: nullable(time),
+	revokedAt: nullable(time),
 });
 
 export const apiKeys = object<{ keys: ApiKeyView[] }>({ keys: list(apiKey) });
@@ -246,11 +250,6 @@ export const apiKeys = object<{ keys: ApiKeyView[] }>({ keys: list(apiKey) });
 export const newApiKey = object<{ key: string; apiKey: ApiKeyView }>({
 	key: text,
 	apiKey,
-});
-
-export const revokedApiKey = object<ApiKeyView & { revokedAt: string }>({
-	id: number,
-	revokedAt: text,
 });
 
 export const signedIn = object<{ user: { name: string } }>({

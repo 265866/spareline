@@ -5,6 +5,18 @@ export function formatNumber(e164: string | null): string {
 	return us ? `+1 (${us[1]}) ${us[2]}-${us[3]}` : e164;
 }
 
+// How long ago a moment was. Under a minute is "just now", so no text
+// counts seconds.
+export function ago(iso: string, now = Date.now()): string {
+	const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+	if (seconds < 60) return "just now";
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `${minutes} min ago`;
+	const hours = Math.round(minutes / 60);
+	if (hours < 36) return `${hours} h ago`;
+	return `${Math.round(hours / 24)} d ago`;
+}
+
 export const SERVICE_LABEL: Record<string, string> = {
 	in_service: "In service",
 	out_of_service: "No service",

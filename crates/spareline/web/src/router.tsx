@@ -31,6 +31,12 @@ export function useLocation(): URL {
 	return new URL(useSyncExternalStore(subscribe, () => location.href));
 }
 
+// Gives the page on screen its lasting address.
+export function replacePath(path: string): void {
+	history.replaceState(null, "", path);
+	changed();
+}
+
 // Sets or clears one query parameter without adding a history entry.
 export function setQuery(name: string, value: string | null): void {
 	const url = new URL(location.href);

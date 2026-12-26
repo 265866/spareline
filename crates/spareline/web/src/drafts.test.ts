@@ -1,14 +1,15 @@
 import { beforeEach, expect, test } from "bun:test";
+import { endSession, forgetPerson } from "./account";
+import { Unclear } from "./api";
 import {
 	closeDraft,
 	closeUntouched,
 	draftOf,
-	forgetDrafts,
 	openDraft,
 	saveDraft,
 	typeDraft,
 } from "./drafts";
-import { forgetTasks, runTask, taskOf } from "./tasks";
+import { inTurn, runTask, taskOf } from "./tasks";
 
 // A save that ends when the test says so.
 function heldSave(isSeen = () => true) {
@@ -20,6 +21,7 @@ function heldSave(isSeen = () => true) {
 				sent.push(text);
 				return promise;
 			},
+			settle: () => Promise.resolve(null),
 			failed: "Could not save",
 			isSeen,
 		});
@@ -27,8 +29,7 @@ function heldSave(isSeen = () => true) {
 }
 
 beforeEach(() => {
-	forgetDrafts();
-	forgetTasks();
+	forgetPerson();
 });
 
 test("a save sends once, however often it is asked for, and closes the editor", async () => {
@@ -66,7 +67,11 @@ test("a failed save keeps the text and says why", async () => {
 	save.reject(new Error("disk full"));
 	await saving;
 	expect(draftOf("note:1")?.text).toBe("new");
-	expect(taskOf("note:1")).toEqual({ running: false, error: "disk full" });
+	expect(taskOf("note:1")).toEqual({
+		running: false,
+		unclear: null,
+		error: "disk full",
+	});
 });
 
 test("a late answer never touches an editor opened since", async () => {
@@ -98,9 +103,72 @@ test("what one account asked for never reaches the next", async () => {
 		failed: "Could not create the key",
 		isSeen: () => true,
 	});
-	forgetTasks();
+	forgetPerson();
 	resolve("secret");
 	await running;
 	expect(answers).toEqual([]);
 	expect(taskOf("create-key").running).toBe(false);
+});
+
+test("a write that waits its turn is never sent once its session ended", async () => {
+	const first = Promise.withResolvers<void>();
+	const sent: string[] = [];
+	const running = inTurn("number:1", () => first.promise);
+	const waiting = inTurn("number:1", async () => {
+		sent.push("correction");
+	});
+	// The first is on its way when the session ends.
+	await Promise.resolve();
+	endSession();
+	first.resolve();
+	await running;
+	await expect(waiting).rejects.toThrow("before this was sent");
+	expect(sent).toEqual([]);
+	// The next session's work goes on.
+	await inTurn("number:1", async () => {
+		sent.push("later");
+	});
+	expect(sent).toEqual(["later"]);
+});
+
+test("while an outcome is unclear, nothing repeats the write", async () => {
+	const settled = Promise.withResolvers<string | null>();
+	const calls: string[] = [];
+	const start = () =>
+		runTask<string>("create-key", {
+			work: () => {
+				calls.push("work");
+				return Promise.reject(new Unclear("Lost."));
+			},
+			settle: () => settled.promise,
+			done: (answer) => calls.push(answer),
+			failed: "Could not create the key",
+			isSeen: () => true,
+		});
+	const running = start();
+	await Promise.resolve();
+	await start();
+	expect(calls).toEqual(["work"]);
+	expect(taskOf("create-key").unclear).toStartWith("Lost.");
+	settled.resolve("found");
+	await running;
+	expect(calls).toEqual(["work", "found"]);
+	expect(taskOf("create-key").running).toBe(false);
+});
+
+test("an unclear outcome that nothing can settle waits for somebody to look", async () => {
+	let calls = 0;
+	const start = () =>
+		runTask("password", {
+			work: () => {
+				calls += 1;
+				return Promise.reject(new Unclear("Lost."));
+			},
+			failed: "Could not change the password",
+			isSeen: () => true,
+		});
+	await start();
+	await start();
+	expect(calls).toBe(1);
+	expect(taskOf("password").unclear).toContain("may have been done");
 });

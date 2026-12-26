@@ -2,14 +2,18 @@ import { CircleAlert, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
 import {
 	Button,
 	Callout,
-	confirm,
+	CodeText,
 	ErrorState,
+	List,
 	MetaRow,
-	NeedsYouList,
-	RelativeTime,
+	Section,
+	SeverityTag,
+	Skeleton,
 	useFormat,
 } from "pergola";
-import { cache, type StatusView, send } from "../api";
+import { useState } from "react";
+import type { AlertView } from "../api-types";
+import { act, actionKey, askToSetUp } from "../phone-actions";
 import {
 	alertText,
 	bannerAlerts,
@@ -17,9 +21,36 @@ import {
 	provisionNote,
 	safetyStatus,
 } from "../phone-status";
-import { checkReport, provisionReport } from "../shapes";
 import { useStatus } from "../status";
-import { dismissTask, runTask, useTask } from "../tasks";
+import { dismissTask, useTask } from "../tasks";
+import { Ago } from "./when";
+
+// One alert in one line, or two where the page is narrow. A sentence that
+// does not fit is cut, and pressing it shows all of it.
+function Alert({ alert, text }: { alert: AlertView; text: string }) {
+	const [isOpen, setOpen] = useState(false);
+	return (
+		<li className="alert" data-severity={alert.severity}>
+			<CircleAlert size={15} />
+			<button
+				type="button"
+				className="alert-text"
+				aria-expanded={isOpen}
+				title={text}
+				onClick={() => setOpen(!isOpen)}
+			>
+				{text}
+			</button>
+			<span className="alert-facts">
+				<SeverityTag severity={alert.severity} />
+				<CodeText muted overflow="nowrap">
+					{alert.serial}
+				</CodeText>
+				<Ago at={alert.since} label="Since" />
+			</span>
+		</li>
+	);
+}
 
 // Shown at the top of the Phones page only while there are alerts the phone
 // cards do not already show.
@@ -28,6 +59,7 @@ export function MonitorAlerts() {
 	const resultsFor = (serial: string) =>
 		data?.phones.find((phone) => phone.serial === serial)?.policy?.check
 			?.results;
+	const alerts = bannerAlerts(data?.alerts ?? [], resultsFor);
 	return (
 		<>
 			{error && (
@@ -38,74 +70,26 @@ export function MonitorAlerts() {
 					onRetry={reload}
 				/>
 			)}
-			<NeedsYouList
-				title="What needs attention"
-				empty={null}
-				stale={error !== null}
-				items={bannerAlerts(data?.alerts ?? [], resultsFor).map((alert) => ({
-					id: alert.key,
-					severity: alert.severity,
-					code: alert.serial,
-					since: alert.since,
-					title: alertText(alert, resultsFor(alert.serial)),
-				}))}
-			/>
+			{!data && !error && <Skeleton height={104} />}
+			{alerts.length > 0 && (
+				<Section
+					title="What needs attention"
+					count={alerts.length}
+					stale={error !== null}
+				>
+					<List label="What needs attention">
+						{alerts.map((alert) => (
+							<Alert
+								key={alert.key}
+								alert={alert}
+								text={alertText(alert, resultsFor(alert.serial))}
+							/>
+						))}
+					</List>
+				</Section>
+			)}
 		</>
 	);
-}
-
-type Action = "check" | "provision";
-const keyOf = (serial: string, action: Action) => `${action}:${serial}`;
-const isSeen = () =>
-	location.pathname === "/" || location.pathname === "/phones";
-
-function act(serial: string, action: Action): void {
-	const other = action === "check" ? "provision" : "check";
-	dismissTask(keyOf(serial, other));
-	void runTask(keyOf(serial, action), {
-		work: async () => {
-			// A JSON body makes the request one a cross-site form cannot send.
-			const path = `/phones/${encodeURIComponent(serial)}/${action}`;
-			const init = { method: "POST", body: {} };
-			try {
-				await (action === "check"
-					? send(path, checkReport, init)
-					: send(path, provisionReport, init));
-			} finally {
-				// Busy until the phone's new state is on screen.
-				await cache.invalidate("/status").catch(() => {});
-			}
-		},
-		failed:
-			action === "check"
-				? `Could not check ${serial}`
-				: `Could not set up ${serial}`,
-		isSeen,
-	});
-}
-
-// What Set up does comes from the server's profile, the loss of data too.
-async function askToSetUp(
-	phone: { serial: string; title: string },
-	profile: NonNullable<StatusView["profile"]>,
-): Promise<void> {
-	const isConfirmed = await confirm({
-		title: `Set up this phone with the ${profile.name} profile?`,
-		facts: [{ label: "Phone", value: `${phone.title}, ${phone.serial}` }],
-		body: (
-			<ul className="bullets">
-				{profile.setUp.map((line) => (
-					<li key={line}>{line}</li>
-				))}
-			</ul>
-		),
-		warning: profile.removesApps
-			? "Removing an app deletes its data. The app can be reinstalled later, but its data cannot be restored."
-			: undefined,
-		action: "Set up phone",
-		tone: profile.removesApps ? "danger" : "normal",
-	});
-	if (isConfirmed) act(phone.serial, "provision");
 }
 
 // The monitor's part of a phone card: the data alarm, "Policy OK" or only
@@ -119,8 +103,9 @@ export function PhoneMonitor({
 }) {
 	const monitor = useStatus();
 	const format = useFormat();
-	const checking = useTask(keyOf(serial, "check"));
-	const provisioning = useTask(keyOf(serial, "provision"));
+	const checking = useTask(actionKey(serial, "check"));
+	const provisioning = useTask(actionKey(serial, "provision"));
+	if (!monitor.data && !monitor.error) return <Skeleton height={28} />;
 	const entry = monitor.data?.phones.find((phone) => phone.serial === serial);
 	const profile = monitor.data?.profile ?? null;
 	if (!entry || !profile) return null;
@@ -167,7 +152,9 @@ export function PhoneMonitor({
 						<span className="muted">{status.rules} rules pass</span>
 					)}
 					{check && (
-						<RelativeTime className="muted" at={check.at} prefix="checked" />
+						<span className="muted">
+							checked <Ago at={check.at} label="Checked" />
+						</span>
 					)}
 				</MetaRow>
 				<span className="monitor-actions">
@@ -176,6 +163,7 @@ export function PhoneMonitor({
 						icon={<RefreshCw size={12} />}
 						busy={checking.running || policy?.busy === "check"}
 						disabled={!isOnline || !isIdle}
+						title="Check every rule now"
 						onClick={() => act(serial, "check")}
 					>
 						Check now
@@ -186,7 +174,8 @@ export function PhoneMonitor({
 							icon={<Wand2 size={12} />}
 							busy={isSettingUp}
 							disabled={!isOnline || !isIdle}
-							onClick={() => void askToSetUp({ serial, title }, profile)}
+							title={`Apply the ${profile.name} profile, then check every rule`}
+							onClick={() => void askToSetUp({ serial, title })}
 						>
 							Set up phone
 						</Button>
@@ -203,22 +192,25 @@ export function PhoneMonitor({
 					))}
 				</ul>
 			)}
-			{note && (
+			{note && provision && (
 				<p className="failed">
-					{note} (<RelativeTime at={provision?.at} />)
+					{note} (<Ago at={provision.at} label="Set up" />)
 				</p>
 			)}
 			{(["check", "provision"] as const).map((action) => {
-				const { error } = action === "check" ? checking : provisioning;
+				const { error, unclear } = action === "check" ? checking : provisioning;
 				return (
-					error && (
+					(error ?? unclear) && (
 						<Callout
 							key={action}
-							tone="danger"
+							tone={error ? "danger" : "warning"}
 							look="line"
-							onDismiss={() => dismissTask(keyOf(serial, action))}
+							announce="soon"
+							onDismiss={
+								error ? () => dismissTask(actionKey(serial, action)) : undefined
+							}
 						>
-							{error}
+							{error ?? unclear}
 						</Callout>
 					)
 				);

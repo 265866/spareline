@@ -21,30 +21,42 @@ import {
 	ListRow,
 	MetaRow,
 	Page,
-	RelativeTime,
 	Section,
 	Skeleton,
 	StatusLabel,
-	Timeline,
 } from "pergola";
+import { useEffect, useState } from "react";
 import { type DeviceEventView, type PhoneView, useResource } from "../api";
 import type { SlotView } from "../api-types";
 import { MonitorAlerts, PhoneMonitor } from "../components/monitor";
 import { PhoneStatusLabel, SignalBars } from "../components/status";
+import { Ago } from "../components/when";
 import { EVENT_LABEL, formatNumber, SERVICE_LABEL } from "../format";
 import { AppLink } from "../router";
 import * as shapes from "../shapes";
 import { useStatus } from "../status";
 
+// How long the phones wait for the alerts that stand above them, once they
+// are there. Together, nothing is pushed down.
+const TOGETHER_MS = 700;
+
+function useIsLate(isWaiting: boolean): boolean {
+	const [isLate, setLate] = useState(false);
+	useEffect(() => {
+		if (!isWaiting) return;
+		const timer = setTimeout(() => setLate(true), TOGETHER_MS);
+		return () => clearTimeout(timer);
+	}, [isWaiting]);
+	return isLate;
+}
+
 export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const list = phones.data?.phones;
 	const status = useStatus();
-	// The alerts stand above the phones, so both show at once. Otherwise the
-	// later one would push the other down.
-	const isReady =
-		(list !== undefined || phones.error !== null) &&
-		(status.data !== undefined || status.error !== null);
+	const hasPhones = list !== undefined || phones.error !== null;
+	const hasStatus = status.data !== undefined || status.error !== null;
+	const isLate = useIsLate(hasPhones !== hasStatus);
 	const online = list?.filter((phone) => phone.status === "online").length ?? 0;
 	return (
 		<Page
@@ -65,58 +77,60 @@ export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 					onRetry={phones.reload}
 				/>
 			)}
-			{isReady ? (
-				<Loaded list={list} recent={recent} />
+			{(hasPhones && hasStatus) || isLate ? (
+				<>
+					<MonitorAlerts />
+					{list?.length === 0 && (
+						<EmptyState icon={<Smartphone size={32} />} title="No phones yet">
+							Plug a phone into the host with USB debugging on. It appears here
+							within a second.
+						</EmptyState>
+					)}
+					{hasPhones ? <PhoneCards list={list ?? []} /> : <Placeholders />}
+					<Activity recent={recent} />
+				</>
 			) : (
-				<div className="phones">
-					{[1, 2, 3, 4].map((place) => (
-						<Skeleton key={place} height={440} />
-					))}
-				</div>
+				<Placeholders />
 			)}
 		</Page>
 	);
 }
 
-function Loaded({
-	list,
-	recent,
-}: {
-	list: PhoneView[] | undefined;
-	recent: DeviceEventView[];
-}) {
+function Placeholders() {
 	return (
-		<>
-			<MonitorAlerts />
-			{list?.length === 0 && (
-				<EmptyState icon={<Smartphone size={32} />} title="No phones yet">
-					Plug a phone into the host with USB debugging on. It appears here
-					within a second.
-				</EmptyState>
-			)}
-			{list && list.length > 0 && (
-				<div className="phones">
-					{list.map((phone) => (
-						<PhoneCard key={phone.serial} phone={phone} />
-					))}
-				</div>
-			)}
-			{recent.length > 0 && (
-				<Section title="Recent activity">
-					<Timeline
-						label="Recent activity"
-						time="both"
-						exact="short"
-						items={recent.slice(0, 8).map((event) => ({
-							id: String(event.id),
-							at: event.at,
-							title: EVENT_LABEL[event.kind] ?? event.kind,
-							detail: event.serial && <CodeText>{event.serial}</CodeText>,
-						}))}
+		<div className="phones">
+			{[1, 2, 3, 4].map((place) => (
+				<Skeleton key={place} height={440} />
+			))}
+		</div>
+	);
+}
+
+function PhoneCards({ list }: { list: PhoneView[] }) {
+	return (
+		<div className="phones">
+			{list.map((phone) => (
+				<PhoneCard key={phone.serial} phone={phone} />
+			))}
+		</div>
+	);
+}
+
+function Activity({ recent }: { recent: DeviceEventView[] }) {
+	if (recent.length === 0) return null;
+	return (
+		<Section title="Recent activity">
+			<List label="Recent activity">
+				{recent.slice(0, 8).map((event) => (
+					<ListRow
+						key={event.id}
+						title={EVENT_LABEL[event.kind] ?? event.kind}
+						tags={event.serial && <CodeText muted>{event.serial}</CodeText>}
+						end={<Ago at={event.at} label="At" />}
 					/>
-				</Section>
-			)}
-		</>
+				))}
+			</List>
+		</Section>
 	);
 }
 
@@ -169,20 +183,13 @@ function PhoneCard({ phone }: { phone: PhoneView }) {
 			}
 			end={<PhoneStatusLabel phone={phone} />}
 			footer={
-				<MetaRow>
-					<RelativeTime
+				<span>
+					{phone.healthAt ? "Updated" : "First seen"}{" "}
+					<Ago
 						at={phone.healthAt ?? phone.firstSeenAt}
-						prefix={phone.healthAt ? "Updated" : "First seen"}
+						label={phone.healthAt ? "Updated" : "First seen"}
 					/>
-					{phone.status === "offline" && phone.lastOnlineAt && (
-						<RelativeTime
-							at={phone.lastOnlineAt}
-							prefix="Last online"
-							dateAfter={0}
-							exact="short"
-						/>
-					)}
-				</MetaRow>
+				</span>
 			}
 		>
 			<div className="phone">
@@ -266,9 +273,14 @@ function Radio({
 				{SERVICE_LABEL[radio.voice] ?? radio.voice}
 			</StatusLabel>
 			<SignalBars level={radio.signalLevel} />
-			{radio.signalDbm !== null && (
+			{(radio.signalType !== null || radio.signalDbm !== null) && (
 				<span className="muted">
-					{radio.signalType} {radio.signalDbm} dBm
+					{[
+						radio.signalType,
+						radio.signalDbm === null ? null : `${radio.signalDbm} dBm`,
+					]
+						.filter(Boolean)
+						.join(" ")}
 				</span>
 			)}
 			{radio.operator && radio.operator !== carrier && (

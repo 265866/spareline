@@ -1,11 +1,21 @@
 import { AndroidMotionEventAction } from "@yume-chan/scrcpy";
 import { ChevronLeft, Circle, RotateCw, Square } from "lucide-react";
-import { Button, CodeText, Keys, MetaRow, Page, StatusLabel } from "pergola";
 import {
+	Button,
+	CodeText,
+	Keys,
+	MetaRow,
+	Page,
+	StatusLabel,
+	useMediaQuery,
+} from "pergola";
+import {
+	type CSSProperties,
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	type RefObject,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -96,6 +106,7 @@ export function ScreenPage({ serial }: { serial: string }) {
 	const { canvas, stream, state } = useStream(serial);
 	const surface = useRef<HTMLDivElement>(null);
 	const controls = useRef<HTMLButtonElement>(null);
+	const lead = useRef<HTMLDivElement>(null);
 	const pressed = useRef(new Set<number>());
 
 	const toVideo = (event: { clientX: number; clientY: number }) => {
@@ -168,8 +179,27 @@ export function ScreenPage({ serial }: { serial: string }) {
 		</Button>
 	);
 
+	// Where the screen starts, so that all of it fits above what is below.
+	const [top, setTop] = useState(0);
+	useLayoutEffect(() => {
+		const above = lead.current;
+		if (!above) return;
+		const measure = () => {
+			const box = surface.current?.getBoundingClientRect();
+			if (box) setTop(Math.round(box.top + window.scrollY));
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(above);
+		observer.observe(document.documentElement);
+		return () => observer.disconnect();
+	}, []);
+	// A phone on its side has no room for the bar under the screen.
+	const isShort = useMediaQuery("(max-height: 520px)");
+
 	return (
 		<Page
+			hidePhoneBar={isShort}
 			title={phoneModel(phone)}
 			crumbs={[{ label: "Screens", href: "/screens" }]}
 			back={{ href: "/screens", label: "All screens" }}
@@ -183,17 +213,23 @@ export function ScreenPage({ serial }: { serial: string }) {
 				</MetaRow>
 			}
 		>
-			<div className="screen">
-				<div className="screen-controls">
+			<div
+				className="screen"
+				style={{ "--screen-top": `${top}px` } as CSSProperties}
+			>
+				<div ref={lead} className="screen-controls">
 					{press("Back", <ChevronLeft size={15} />, KEY.back)}
 					{press("Home", <Circle size={13} />, KEY.home)}
 					{press("Recents", <Square size={13} />, KEY.recents)}
+					<span id="screen-leave" className="screen-help">
+						<Keys keys={LEAVE_KEYS} /> leaves the screen
+					</span>
 				</div>
 				<div
 					ref={surface}
 					role="application"
 					aria-label="Phone screen"
-					aria-describedby="screen-help"
+					aria-describedby="screen-leave"
 					data-pg-keys="own"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: the remote screen must take focus to receive typed keys.
 					tabIndex={0}
@@ -246,15 +282,12 @@ export function ScreenPage({ serial }: { serial: string }) {
 						</div>
 					)}
 				</div>
-				<p id="screen-help" className="screen-help">
-					<span>
-						Click or drag on the screen to touch, scroll to swipe. Click the
-						screen first to type; paste works.
-					</span>{" "}
-					<span>
-						Every key goes to the phone, Tab and Escape too. To leave the
-						screen, press <Keys keys={LEAVE_KEYS} />.
-					</span>
+				<p className="screen-help">
+					Click or drag on the screen to touch, scroll to swipe. Click the
+					screen first to type. It takes letters, digits and signs, Enter,
+					Backspace, Delete, Tab, Escape, the arrows, Home, End, Page up and
+					Page down, and what you paste. Keys held with Ctrl, Alt or ⌘ stay in
+					the browser.
 				</p>
 			</div>
 		</Page>

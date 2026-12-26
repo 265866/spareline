@@ -1,5 +1,6 @@
 import { MessageSquare, Search } from "lucide-react";
 import { EmptyState, FilterBar, Page, SearchField } from "pergola";
+import { useState } from "react";
 import { TextList } from "../components/texts";
 import { useMessages } from "../messages";
 import { setQuery } from "../router";
@@ -8,9 +9,9 @@ import { setQuery } from "../router";
 // waits for a pause in typing.
 export function MessagesPage({ search }: { search: string | null }) {
 	const query = search?.trim() ?? "";
-	const texts = useMessages(
-		`/messages${query ? `?q=${encodeURIComponent(query)}` : ""}`,
-	);
+	const texts = useMessages("/messages", { query });
+	// The spaces around what is typed stay in the field, and out of the address.
+	const [typed, setTyped] = useState(query);
 	return (
 		<Page
 			title="All messages"
@@ -22,9 +23,12 @@ export function MessagesPage({ search }: { search: string | null }) {
 					<SearchField
 						label="Search messages"
 						placeholder="Text, sender, number, or note"
-						value={search ?? ""}
+						value={typed.trim() === query ? typed : query}
 						settle={300}
-						onChange={(value) => setQuery("q", value.trim() ? value : null)}
+						onChange={(value) => {
+							setTyped(value);
+							setQuery("q", value.trim() || null);
+						}}
 					/>
 				}
 			/>

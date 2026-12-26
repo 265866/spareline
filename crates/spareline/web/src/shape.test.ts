@@ -31,7 +31,7 @@ test("an answer without what the page needs is refused, and says which part", ()
 		shapes.messagePage,
 		shapes.apiKeys,
 		shapes.newApiKey,
-		shapes.revokedApiKey,
+		shapes.apiKey,
 		shapes.signedIn,
 		shapes.checkReport,
 		shapes.provisionReport,
@@ -43,6 +43,9 @@ test("an answer without what the page needs is refused, and says which part", ()
 		"phones[0].slots is not a list",
 	);
 	expect(() => shapes.done({ ok: false }, "")).toThrow(BadAnswer);
+	expect(() =>
+		shapes.phones({ phones: [{ ...phone, firstSeenAt: "bad" }] }, ""),
+	).toThrow("phones[0].firstSeenAt is not a time");
 });
 
 test("fields and states the page does not know yet pass as they are", () => {
