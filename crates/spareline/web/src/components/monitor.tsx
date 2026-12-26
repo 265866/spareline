@@ -73,12 +73,14 @@ export function MonitorAlerts({ isLate }: { isLate: boolean }) {
 					onRetry={reload}
 				/>
 			)}
-			{isLate && !error && (
+			{isLate && (data || !error) && (
 				<div className="late-alerts">
 					{!data ? (
 						<Skeleton height={20} width={220} />
 					) : alerts.length === 0 ? (
-						<span className="muted">Nothing else needs attention</span>
+						<span className="muted">
+							Nothing else needs attention{error && ", as last read"}
+						</span>
 					) : (
 						<Button
 							size="sm"
@@ -89,6 +91,7 @@ export function MonitorAlerts({ isLate }: { isLate: boolean }) {
 							{alerts.length === 1
 								? "1 thing needs attention"
 								: `${alerts.length} things need attention`}
+							{error && ", as last read"}
 						</Button>
 					)}
 				</div>
