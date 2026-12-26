@@ -286,8 +286,8 @@ export function ScreenPage({ serial }: { serial: string }) {
 					Click or drag on the screen to touch, scroll to swipe. Click the
 					screen first to type. It takes letters, digits and signs, Enter,
 					Backspace, Delete, Tab, Escape, the arrows, Home, End, Page up and
-					Page down, and what you paste. Keys held with Ctrl, Alt or ⌘ stay in
-					the browser.
+					Page down, and what you paste. Keys held with Ctrl, Alt or Command
+					stay in the browser.
 				</p>
 			</div>
 		</Page>
