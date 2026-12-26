@@ -5,8 +5,8 @@ import {
 	ShieldCheck,
 	Wand2,
 } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
-import { api, type StatusView } from "../api";
+import { useState } from "react";
+import { api } from "../api";
 import { ago } from "../format";
 import {
 	alertText,
@@ -15,51 +15,7 @@ import {
 	provisionNote,
 	safetyStatus,
 } from "../phone-status";
-
-// One /status poll shared by the alert banner and every phone card.
-const store = {
-	data: undefined as StatusView | undefined,
-	error: null as string | null,
-	listeners: new Set<() => void>(),
-	timer: undefined as ReturnType<typeof setInterval> | undefined,
-	version: 0,
-};
-
-function loadStatus(): void {
-	api<StatusView>("/status")
-		.then((data) => {
-			store.data = data;
-			store.error = null;
-		})
-		.catch((reason: unknown) => {
-			store.error = reason instanceof Error ? reason.message : String(reason);
-		})
-		.finally(() => {
-			store.version++;
-			for (const listener of store.listeners) listener();
-		});
-}
-
-function subscribe(listener: () => void): () => void {
-	store.listeners.add(listener);
-	if (store.listeners.size === 1) {
-		loadStatus();
-		store.timer = setInterval(loadStatus, 15_000);
-		window.addEventListener("device-event", loadStatus);
-	}
-	return () => {
-		store.listeners.delete(listener);
-		if (store.listeners.size === 0) {
-			clearInterval(store.timer);
-			window.removeEventListener("device-event", loadStatus);
-		}
-	};
-}
-
-function useStatus() {
-	useSyncExternalStore(subscribe, () => store.version);
-	return { data: store.data, error: store.error, reload: loadStatus };
-}
+import { useStatus } from "../status";
 
 const SEVERITY_COLOR = {
 	critical: "text-red-700 dark:text-red-400",

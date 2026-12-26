@@ -18,6 +18,7 @@ import { ScreenFocusPage, ScreensPage } from "./pages/Screens";
 import { SettingsPage } from "./pages/Settings";
 import { linkProps, useLocation } from "./router";
 import { useSession } from "./session";
+import { StatusContext } from "./status";
 
 const NAV = [
 	{ path: "/", label: "Phones", icon: Smartphone },
@@ -126,7 +127,7 @@ function Shell({
 				</div>
 			</header>
 			<main className="mx-auto flex max-w-screen-2xl flex-col gap-8 px-4 py-6">
-				{page}
+				<StatusContext value={status}>{page}</StatusContext>
 				{(path === "/" || path === "/phones") && recent.length > 0 && (
 					<section className="flex flex-col gap-2">
 						<h2 className="text-sm font-medium text-zinc-500 dark:text-zinc-400">

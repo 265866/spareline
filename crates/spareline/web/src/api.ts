@@ -63,7 +63,7 @@ export async function api<T>(
 		: ((await response.json()) as T);
 }
 
-type Resource<T> = {
+export type Resource<T> = {
 	data: T | undefined;
 	error: string | null;
 	reload: () => void;
