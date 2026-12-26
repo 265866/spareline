@@ -456,3 +456,79 @@
 		min-height: var(--pg-touch);
 	}
 }
+
+/* ---------- Screens ---------- */
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+	gap: var(--pg-space-4);
+}
+
+.view-screen {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: var(--pg-space-2);
+	color: var(--pg-accent);
+	font-weight: 500;
+}
+
+.screen {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-3);
+}
+
+.screen-controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--pg-space-2);
+}
+
+.screen-help {
+	margin: 0;
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-table);
+}
+
+.screen-surface {
+	position: relative;
+	align-self: center;
+	max-width: 100%;
+	padding: var(--pg-space-2);
+	border-radius: var(--pg-radius);
+	background: #000000;
+	box-shadow: 0 0 0 1px var(--pg-line-strong);
+}
+
+.screen-surface:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+/* The whole phone fits between the strip and the bar at the bottom, below
+   the title and the controls. */
+.screen-surface > canvas {
+	display: block;
+	max-width: 100%;
+	max-height: max(
+		240px,
+		calc(100dvh - var(--pg-sticky-top) - var(--pg-bottom-inset) - 13rem)
+	);
+	border-radius: var(--pg-radius-sm);
+	touch-action: none;
+}
+
+.screen-over {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--pg-space-3);
+	padding: var(--pg-space-5);
+	color: #b0b0b0;
+	text-align: center;
+}

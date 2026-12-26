@@ -12,7 +12,8 @@ import { LoginPage } from "./pages/Login";
 import { MessagesPage } from "./pages/Messages";
 import { NumberPage, NumbersPage } from "./pages/Numbers";
 import { PhonesPage } from "./pages/Phones";
-import { ScreenFocusPage, ScreensPage } from "./pages/Screens";
+import { ScreenPage } from "./pages/Screen";
+import { ScreensPage } from "./pages/Screens";
 import { SettingsPage } from "./pages/Settings";
 import { useLocation } from "./router";
 import { useSession } from "./session";
@@ -74,18 +75,8 @@ function SignedIn({
 	else if (number) page = <NumberPage key={number} id={decoded(number)} />;
 	else if (path === "/numbers") page = <NumbersPage search={search} />;
 	else if (path === "/messages") page = <MessagesPage search={search} />;
-	else if (screen)
-		page = (
-			<Page title="Screen">
-				<ScreenFocusPage key={screen} serial={decoded(screen)} />
-			</Page>
-		);
-	else if (path === "/screens")
-		page = (
-			<Page title="Screens">
-				<ScreensPage />
-			</Page>
-		);
+	else if (screen) page = <ScreenPage key={screen} serial={decoded(screen)} />;
+	else if (path === "/screens") page = <ScreensPage />;
 	else if (path === "/settings") page = <SettingsPage name={name} />;
 	else
 		page = (
