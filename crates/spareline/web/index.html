@@ -24,6 +24,22 @@
   root.setAttribute("data-pg-mode", dark ? "dark" : "light");
 })();
 </script>
+		<!-- Asks for what the page reads first while its script loads. The reads
+		     in src/ then take these answers. -->
+		<script>
+			(function () {
+				var paths = ["/auth/me", "/status"];
+				if (/^\/(phones)?$/.test(location.pathname)) paths.push("/phones");
+				paths.forEach(function (path) {
+					var link = document.createElement("link");
+					link.rel = "preload";
+					link.as = "fetch";
+					link.crossOrigin = "anonymous";
+					link.href = "/api/v1" + path;
+					document.head.appendChild(link);
+				});
+			})();
+		</script>
 		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23111%27/%3E%3Cpath d=%27M11 7h10v18H11zM15 21.5h2%27 fill=%27none%27 stroke=%27%23f5f5f5%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E" />
 		<link rel="stylesheet" href="./src/app.css" />
 	</head>
