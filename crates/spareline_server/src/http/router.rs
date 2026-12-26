@@ -2,8 +2,9 @@
 //! tolerance.
 
 use axum::extract::Request;
-use axum::http::Uri;
 use axum::http::uri::PathAndQuery;
+use axum::http::{HeaderValue, Uri, header};
+use axum::response::Response;
 use axum::{Router, middleware};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::SizeAbove;
@@ -51,10 +52,27 @@ pub fn router(state: AppState) -> Router {
         .fallback(static_routes::fallback)
         .method_not_allowed_fallback(static_routes::fallback)
         .layer(middleware::from_fn_with_state(state.clone(), guard::guard))
+        .layer(middleware::map_response(never_stored))
         .with_state(state);
     Router::new()
         .fallback_service(routes)
         .layer(middleware::map_request(trim_trailing_slashes))
+}
+
+/// Keeps JSON off the browser's disk: every answer that names no rule of its own, errors and the
+/// guard's refusals included. The event stream, attachments, assets and the page name theirs.
+async fn never_stored(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value == "application/json");
+    if is_json && !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    response
 }
 
 /// The request with the trailing slashes of its path removed, except for the root and for
