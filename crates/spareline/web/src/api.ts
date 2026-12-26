@@ -206,10 +206,11 @@ function parsed<T>(event: Event, shape: Shape<T>): T | null {
 // a MESSAGE_EVENT, and STREAM_OPEN_EVENT tells message lists to catch up
 // after a reconnect.
 export function useDeviceEvents(): {
+	// False once the stream stopped, and not while it first opens.
 	connected: boolean;
 	recent: DeviceEventView[];
 } {
-	const [connected, setConnected] = useState(false);
+	const [connected, setConnected] = useState(true);
 	const [recent, setRecent] = useState<DeviceEventView[]>([]);
 	useEffect(() => {
 		// The stream starts with the newest 20 device events and new texts; on

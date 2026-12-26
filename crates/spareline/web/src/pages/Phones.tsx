@@ -23,6 +23,7 @@ import {
 	Page,
 	RelativeTime,
 	Section,
+	Skeleton,
 	StatusLabel,
 	Timeline,
 } from "pergola";
@@ -33,10 +34,17 @@ import { PhoneStatusLabel, SignalBars } from "../components/status";
 import { EVENT_LABEL, formatNumber, SERVICE_LABEL } from "../format";
 import { AppLink } from "../router";
 import * as shapes from "../shapes";
+import { useStatus } from "../status";
 
 export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const list = phones.data?.phones;
+	const status = useStatus();
+	// The alerts stand above the phones, so both show at once. Otherwise the
+	// later one would push the other down.
+	const isReady =
+		(list !== undefined || phones.error !== null) &&
+		(status.data !== undefined || status.error !== null);
 	const online = list?.filter((phone) => phone.status === "online").length ?? 0;
 	return (
 		<Page
@@ -51,6 +59,28 @@ export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 					onRetry={phones.reload}
 				/>
 			)}
+			{isReady ? (
+				<Loaded list={list} recent={recent} />
+			) : (
+				<div className="phones">
+					{[1, 2, 3, 4].map((place) => (
+						<Skeleton key={place} height={440} />
+					))}
+				</div>
+			)}
+		</Page>
+	);
+}
+
+function Loaded({
+	list,
+	recent,
+}: {
+	list: PhoneView[] | undefined;
+	recent: DeviceEventView[];
+}) {
+	return (
+		<>
 			<MonitorAlerts />
 			{list?.length === 0 && (
 				<EmptyState icon={<Smartphone size={32} />} title="No phones yet">
@@ -78,7 +108,7 @@ export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 					/>
 				</Section>
 			)}
-		</Page>
+		</>
 	);
 }
 
