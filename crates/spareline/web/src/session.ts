@@ -3,6 +3,7 @@ import {
 	ApiError,
 	api,
 	cache,
+	errorText,
 	readJson,
 	request,
 	SIGNED_OUT_EVENT,
@@ -12,6 +13,7 @@ import * as shapes from "./shapes";
 
 export type Session =
 	| { state: "loading" }
+	| { state: "failed"; error: string }
 	| { state: "signed-out"; noUsers: boolean }
 	| { state: "signed-in"; name: string };
 
@@ -40,7 +42,16 @@ export function useSession() {
 	const [session, setSession] = useState<Session>({ state: "loading" });
 
 	const refresh = useCallback(async () => {
-		setSession(await readSession());
+		try {
+			setSession(await readSession());
+		} catch (reason) {
+			// A page that is already open stays; its next read asks again.
+			setSession((current) =>
+				current.state === "loading" || current.state === "failed"
+					? { state: "failed", error: errorText(reason) }
+					: current,
+			);
+		}
 	}, []);
 
 	useEffect(() => {
@@ -69,5 +80,5 @@ export function useSession() {
 		setSession({ state: "signed-out", noUsers: false });
 	}, []);
 
-	return { session, signIn, signOut };
+	return { session, refresh, signIn, signOut };
 }

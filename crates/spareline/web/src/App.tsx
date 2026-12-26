@@ -6,6 +6,7 @@ import {
 	Settings,
 	Smartphone,
 } from "lucide-react";
+import { SignInScreen, Spinner } from "pergola";
 import type { ReactNode } from "react";
 import { type StatusView, useDeviceEvents, useResource } from "./api";
 import { Badge, Empty } from "./components/ui";
@@ -29,8 +30,23 @@ const NAV = [
 ] as const;
 
 export function App() {
-	const { session, signIn, signOut } = useSession();
-	if (session.state === "loading") return null;
+	const { session, refresh, signIn, signOut } = useSession();
+	if (session.state === "loading")
+		return (
+			<div className="grid min-h-screen place-items-center">
+				<Spinner label="Loading" />
+			</div>
+		);
+	if (session.state === "failed")
+		return (
+			<SignInScreen
+				brand="spareline"
+				title="spareline did not load"
+				error={session.error}
+				action="Try again"
+				onSubmit={refresh}
+			/>
+		);
 	if (session.state === "signed-out")
 		return <LoginPage noUsers={session.noUsers} onSignIn={signIn} />;
 	return <Shell name={session.name} onSignOut={signOut} />;
