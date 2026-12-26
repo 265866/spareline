@@ -1,6 +1,6 @@
 import { AndroidMotionEventAction } from "@yume-chan/scrcpy";
 import { ChevronLeft, Circle, RotateCw, Square } from "lucide-react";
-import { Button, CodeText, MetaRow, Page, StatusLabel } from "pergola";
+import { Button, CodeText, Keys, MetaRow, Page, StatusLabel } from "pergola";
 import {
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
@@ -89,11 +89,25 @@ function StreamBadge({
 	}
 }
 
+// Shown beside the screen, which sends every other key to the phone. The
+// page never sends a key held with Control, so the phone loses nothing.
+const LEAVE_KEYS = "Control+m";
+
+function isLeaveKey(event: KeyboardEvent): boolean {
+	if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
+		return false;
+	// Where the keyboard writes another script, the key in M's place counts.
+	return /^[a-z]$/i.test(event.key)
+		? event.key.toLowerCase() === "m"
+		: event.code === "KeyM";
+}
+
 export function ScreenPage({ serial }: { serial: string }) {
 	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const phone = phones.data?.phones.find((p) => p.serial === serial);
 	const { canvas, stream, state } = useStream(serial);
 	const surface = useRef<HTMLDivElement>(null);
+	const controls = useRef<HTMLButtonElement>(null);
 	const pressed = useRef(new Set<number>());
 
 	const toVideo = (event: { clientX: number; clientY: number }) => {
@@ -133,6 +147,11 @@ export function ScreenPage({ serial }: { serial: string }) {
 	const onKeyDown = (event: React.KeyboardEvent) => {
 		// Not a key for the page, whatever the phone makes of it.
 		event.stopPropagation();
+		if (isLeaveKey(event.nativeEvent)) {
+			event.preventDefault();
+			controls.current?.focus();
+			return;
+		}
 		// Until the phone takes keys, they are the browser's.
 		if (state?.phase !== "live") return;
 		const current = stream.current;
@@ -149,6 +168,7 @@ export function ScreenPage({ serial }: { serial: string }) {
 	const isLive = state?.phase === "live";
 	const press = (label: string, icon: ReactNode, code: number) => (
 		<Button
+			ref={code === KEY.back ? controls : undefined}
 			icon={icon}
 			disabled={!isLive}
 			onClick={() => {
@@ -183,7 +203,8 @@ export function ScreenPage({ serial }: { serial: string }) {
 				</div>
 				<p id="screen-help" className="screen-help">
 					Click or drag on the screen to touch, scroll to swipe. Click the
-					screen first to type; paste works.
+					screen first to type; paste works. Every key goes to the phone, Tab
+					and Escape too. To leave the screen, press <Keys keys={LEAVE_KEYS} />.
 				</p>
 				<div
 					ref={surface}
