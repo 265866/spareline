@@ -55,28 +55,43 @@ function start() {
 		},
 	);
 	const last = () => sources.at(-1) as FakeSource;
-	return { stream, sources, waits, said, clock, last };
+	// The waits before a next try, and the limits for one to open.
+	const isLimit = ({ ms }: { ms: number }) => ms === 15_000;
+	const limits = () => waits.filter(isLimit);
+	return {
+		stream,
+		sources,
+		limits,
+		get waits() {
+			return waits.filter((wait) => !isLimit(wait));
+		},
+		said,
+		clock,
+		last,
+	};
 }
 
 test("a stream that fails is opened again after a wait that grows to 30 s", () => {
-	const { waits, last } = start();
+	const stand = start();
+	const { last } = stand;
 	for (let turn = 0; turn < 7; turn += 1) {
 		last().onerror?.();
-		waits.at(-1)?.run();
+		stand.waits.at(-1)?.run();
 	}
-	expect(waits.map(({ ms }) => ms)).toEqual([
+	expect(stand.waits.map(({ ms }) => ms)).toEqual([
 		1000, 2000, 4000, 8000, 16_000, 30_000, 30_000,
 	]);
 });
 
 test("a stream goes on after the last event it was given", () => {
-	const { sources, waits, said, last } = start();
+	const stand = start();
+	const { sources, said, last } = stand;
 	expect(last().path).toEndWith("&latest=20");
 	last().onopen?.();
 	last().tell("device", "41:7");
 	last().tell("message", "41:8");
 	last().onerror?.();
-	waits.at(-1)?.run();
+	stand.waits.at(-1)?.run();
 	expect(sources[0]?.closed).toBe(true);
 	expect(last().path).toEndWith("&after=41%3A8");
 	last().onopen?.();
@@ -84,11 +99,12 @@ test("a stream goes on after the last event it was given", () => {
 });
 
 test("a tab that shows again opens at once, and only a stream that is down", () => {
-	const { stream, sources, waits, last } = start();
+	const stand = start();
+	const { stream, sources, last } = stand;
 	last().onerror?.();
 	stream.hurry();
 	expect(sources).toHaveLength(2);
-	expect(waits[0]?.cancelled).toBe(true);
+	expect(stand.waits[0]?.cancelled).toBe(true);
 	last().onopen?.();
 	stream.hurry();
 	expect(sources).toHaveLength(2);
@@ -98,20 +114,22 @@ test("a tab that shows again opens at once, and only a stream that is down", () 
 });
 
 test("a stream that worked for a while starts with a short wait again", () => {
-	const { waits, clock, last } = start();
+	const stand = start();
+	const { clock, last } = stand;
 	last().onerror?.();
-	waits.at(-1)?.run();
+	stand.waits.at(-1)?.run();
 	last().onopen?.();
 	clock.now = 60_000;
 	last().onerror?.();
-	expect(waits.map(({ ms }) => ms)).toEqual([1000, 1000]);
+	expect(stand.waits.map(({ ms }) => ms)).toEqual([1000, 1000]);
 });
 
 test("what an old source still says is ignored, and a stopped stream stays shut", () => {
-	const { stream, sources, waits, said, last } = start();
+	const stand = start();
+	const { stream, sources, said, last } = stand;
 	const [old] = sources;
 	old?.onerror?.();
-	waits.at(-1)?.run();
+	stand.waits.at(-1)?.run();
 	old?.onopen?.();
 	old?.tell("message", "1:1");
 	expect(said).toEqual(["down"]);
@@ -126,4 +144,21 @@ test("an event told twice is listed once, and the newest come first", () => {
 	const list = [event(5), event(3)];
 	expect(withEvent(list, event(5))).toBe(list);
 	expect(withEvent(list, event(4)).map(({ id }) => id)).toEqual([5, 4, 3]);
+});
+
+test("a stream that says nothing is given up after 15 s, and one that opened is not", () => {
+	const stand = start();
+	const { sources, said, limits, last } = stand;
+	expect(limits()).toHaveLength(1);
+	limits()[0]?.run();
+	expect(sources[0]?.closed).toBe(true);
+	expect(said).toEqual(["down"]);
+	stand.waits.at(-1)?.run();
+	expect(sources).toHaveLength(2);
+	last().onopen?.();
+	expect(limits()[1]?.cancelled).toBe(true);
+	stand.stream.stop();
+	const stopped = start();
+	stopped.stream.stop();
+	expect(stopped.limits()[0]?.cancelled).toBe(true);
 });

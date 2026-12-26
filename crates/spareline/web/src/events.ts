@@ -13,6 +13,8 @@ const PATH = "/api/v1/events?types=device,message";
 const LATEST = 20;
 const FIRST_WAIT_MS = 1_000;
 const MAX_WAIT_MS = 30_000;
+// How long a stream may take to open. A stalled one says nothing at all.
+const OPEN_LIMIT_MS = 15_000;
 // A stream that was open this long works, so the next wait is short again.
 const STEADY_MS = 10_000;
 
@@ -56,6 +58,7 @@ export type StreamHandlers = {
 export class EventStream {
 	private source: Source | null = null;
 	private cancelWait = () => {};
+	private cancelLimit = () => {};
 	private wait = FIRST_WAIT_MS;
 	private openedAt: number | null = null;
 	private last = "";
@@ -85,6 +88,7 @@ export class EventStream {
 
 	private drop(): void {
 		this.cancelWait();
+		this.cancelLimit();
 		this.source?.close();
 		this.source = null;
 	}
@@ -97,11 +101,13 @@ export class EventStream {
 			: `&latest=${LATEST}`;
 		const source = this.deps.open(PATH + from);
 		this.source = source;
+		this.cancelLimit = this.deps.schedule(() => this.reopen(), OPEN_LIMIT_MS);
 		const heard = (event: MessageEvent<string>) => {
 			if (event.lastEventId) this.last = event.lastEventId;
 		};
 		source.onopen = () => {
 			if (this.source !== source) return;
+			this.cancelLimit();
 			this.openedAt = this.deps.now();
 			this.handlers.onOpen();
 		};
