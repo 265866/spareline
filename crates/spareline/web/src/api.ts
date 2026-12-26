@@ -1,6 +1,13 @@
 import { createPollCache, usePoll } from "pergola";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { onSessionEnd, SessionOver, thisPerson, thisSession } from "./account";
+import {
+	mustCount,
+	onSessionEnd,
+	SessionOver,
+	thisPerson,
+	thisSession,
+} from "./account";
+import { begin, isOvertaken, take, tell, topicsOf, wrote } from "./freshness";
 import { BadAnswer, type Shape } from "./shape";
 
 export type {
@@ -43,47 +50,75 @@ export type Init = {
 	limit?: number | null;
 };
 
+// An answer with all of its body, so nothing can stall after it.
+export type Answer = { ok: boolean; status: number; text: string };
+
 const LIMIT_MS = 20_000;
 
 export async function request(
 	path: string,
 	{ method = "GET", body, signal, limit = LIMIT_MS }: Init = {},
-): Promise<Response> {
-	const late = limit === null ? null : AbortSignal.timeout(limit);
-	const signals = [signal, late].filter((one) => one != null);
+): Promise<Answer> {
+	signal?.throwIfAborted();
+	// By hand, because AbortSignal.any needs a newer Firefox than the rest.
+	const gone = new AbortController();
+	const giveUp = () => gone.abort();
+	let isLate = false;
+	const timer =
+		limit === null
+			? undefined
+			: setTimeout(() => {
+					isLate = true;
+					giveUp();
+				}, limit);
+	signal?.addEventListener("abort", giveUp);
 	try {
-		return await fetch(`/api/v1${path}`, {
+		const response = await fetch(`/api/v1${path}`, {
 			method,
-			signal: signals.length > 0 ? AbortSignal.any(signals) : undefined,
+			signal: gone.signal,
 			headers: body === undefined ? {} : { "content-type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
+		const text = await response.text();
+		return {
+			ok: response.ok,
+			status: response.status,
+			text: text || (response.ok ? "" : response.statusText),
+		};
 	} catch (reason) {
 		if (signal?.aborted) throw reason;
 		throw new ApiError(
 			0,
-			late?.aborted
+			isLate
 				? "The server took too long to answer."
 				: "The server cannot be reached.",
 		);
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener("abort", giveUp);
 	}
 }
 
-export function readJson(response: Response): Promise<unknown> {
-	return response.json().catch(() => {
+export function jsonOf({ text }: Answer): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
 		throw new BadAnswer("The server sent an answer this page cannot read.");
-	});
+	}
 }
 
-async function refusal(response: Response): Promise<ApiError> {
-	const text = await response.text().catch(() => "");
-	let message = text;
+export function refusal(answer: Answer): ApiError {
+	let message = answer.text;
 	try {
-		message = (JSON.parse(text) as { error?: string }).error ?? text;
+		const { error } = JSON.parse(answer.text) as { error?: unknown };
+		if (typeof error === "string") message = error;
 	} catch {
 		// Not JSON; keep the text.
 	}
-	return new ApiError(response.status, message || response.statusText);
+	return new ApiError(
+		answer.status,
+		message || `The server answered with an error (${answer.status}).`,
+	);
 }
 
 // Has the page ask who is signed in (see useSession), when something hints
@@ -96,51 +131,60 @@ function refused(session: number): void {
 	if (session === thisSession()) recheckSession();
 }
 
-// Reads what the server answers, once it holds what the page needs. An
-// answer to an older session changes nothing.
+// Reads what the server answers, once it holds what the page needs. The
+// answer counts only while nothing newer has happened to what it is about:
+// after a write or a newer answer the read starts again, and one of an older
+// session changes nothing.
 export async function api<T>(
 	path: string,
 	shape: Shape<T>,
-	init: Init = {},
+	init: { signal?: AbortSignal; limit?: number | null } = {},
 ): Promise<T> {
 	const session = thisSession();
-	const over = () => {
+	const topics = topicsOf(path);
+	for (;;) {
+		const began = begin();
+		const answer = await request(path, init);
+		init.signal?.throwIfAborted();
 		if (session !== thisSession())
 			throw new SessionOver("The session ended before the answer came.");
-	};
-	const response = await request(path, init);
-	over();
-	if (!response.ok) {
-		if (response.status === 401) refused(session);
-		throw await refusal(response);
+		if (!answer.ok) {
+			if (answer.status === 401) refused(session);
+			throw refusal(answer);
+		}
+		const value = shape(jsonOf(answer), "");
+		tell(topics, value);
+		if (isOvertaken(topics, began)) continue;
+		take(topics, began);
+		return value;
 	}
-	const answer = await readJson(response);
-	over();
-	return shape(answer, "");
 }
 
-// Asks for a change. It is done only when `prove` finds in the answer what
-// was asked for. Only a refusal, from 400 to 499, says that nothing changed.
+// Asks for a change, if what it was asked in still counts. It is done only
+// when `prove` finds in the answer what was asked for. Only a refusal, from
+// 400 to 499, says that nothing changed.
 export async function send<T, Done extends T>(
 	path: string,
 	shape: Shape<T>,
 	prove: (answer: T) => answer is Done,
-	init: Init & { method: string },
+	{ turn, ...init }: Init & { method: string; turn: number },
 ): Promise<Done> {
+	mustCount(turn);
 	const [session, person] = [thisSession(), thisPerson()];
-	const response = await request(path, init).catch((reason: unknown) => {
+	const answer = await request(path, init).catch((reason: unknown) => {
+		wrote(path);
 		throw new Unclear(errorText(reason));
 	});
+	const isRefused = answer.status >= 400 && answer.status < 500;
+	if (!isRefused) wrote(path);
 	if (person !== thisPerson())
 		throw new SessionOver("The session ended before the answer came.");
-	if (response.status === 401) refused(session);
-	if (!response.ok) {
-		const error = await refusal(response);
-		throw response.status < 500 ? error : new Unclear(error.message);
-	}
+	if (answer.status === 401) refused(session);
+	if (isRefused) throw refusal(answer);
+	if (!answer.ok) throw new Unclear(refusal(answer).message);
 	try {
-		const answer = shape(await readJson(response), "");
-		if (prove(answer)) return answer;
+		const value = shape(jsonOf(answer), "");
+		if (prove(value)) return value;
 	} catch (reason) {
 		if (!(reason instanceof BadAnswer)) throw reason;
 	}

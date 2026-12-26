@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { endSession, forgetPerson } from "./account";
+import { forgetPerson, mustCount, startLeaving, stopLeaving } from "./account";
 import { Unclear } from "./api";
 import {
 	closeDraft,
@@ -9,7 +9,7 @@ import {
 	saveDraft,
 	typeDraft,
 } from "./drafts";
-import { inTurn, runTask, taskOf } from "./tasks";
+import { runTask, taskOf, Unknown, type Work } from "./tasks";
 
 // A save that ends when the test says so.
 function heldSave(isSeen = () => true) {
@@ -22,6 +22,7 @@ function heldSave(isSeen = () => true) {
 				return promise;
 			},
 			settle: () => Promise.resolve(null),
+			thing: key,
 			failed: "Could not save",
 			isSeen,
 		});
@@ -110,25 +111,90 @@ test("what one account asked for never reaches the next", async () => {
 	expect(taskOf("create-key").running).toBe(false);
 });
 
-test("a write that waits its turn is never sent once its session ended", async () => {
-	const first = Promise.withResolvers<void>();
+// Two tasks for one record, of which the first is held.
+function twoEdits() {
+	const first = Promise.withResolvers<string>();
 	const sent: string[] = [];
-	const running = inTurn("number:1", () => first.promise);
-	const waiting = inTurn("number:1", async () => {
-		sent.push("correction");
-	});
-	// The first is on its way when the session ends.
+	const task = (
+		key: string,
+		work: () => Promise<string>,
+		settle?: Work<string>["settle"],
+	) =>
+		runTask(key, {
+			work: (turn) => {
+				mustCount(turn);
+				sent.push(key);
+				return work();
+			},
+			settle,
+			thing: "number:1",
+			failed: "Could not save",
+			isSeen: () => true,
+		});
+	return { first, sent, task };
+}
+
+test("an edit waits until the outcome of the one before is known", async () => {
+	const { first, sent, task } = twoEdits();
+	const read = Promise.withResolvers<string | null>();
+	const note = task(
+		"note:1",
+		() => first.promise,
+		() => read.promise,
+	);
+	const number = task("e164:1", () => Promise.resolve("saved"));
 	await Promise.resolve();
-	endSession();
-	first.resolve();
-	await running;
-	await expect(waiting).rejects.toThrow("before this was sent");
-	expect(sent).toEqual([]);
-	// The next session's work goes on.
-	await inTurn("number:1", async () => {
-		sent.push("later");
+	first.reject(new Unclear("Lost."));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(sent).toEqual(["note:1"]);
+	expect(taskOf("note:1").unclear).toStartWith("Lost.");
+	expect(taskOf("e164:1").running).toBe(true);
+	read.resolve(null);
+	await Promise.all([note, number]);
+	expect(sent).toEqual(["note:1", "e164:1"]);
+	expect(taskOf("note:1").error).toBe("Lost. It was not done.");
+});
+
+test("an edit that waits is dropped once a sign-out starts, and its text stays when that fails", async () => {
+	const { first, sent, task } = twoEdits();
+	openDraft("e164:1", "");
+	typeDraft("e164:1", "+15125550166");
+	const note = task("note:1", () => first.promise);
+	const number = saveDraft("e164:1", {
+		save: () => {
+			sent.push("e164:1");
+			return Promise.resolve();
+		},
+		settle: () => Promise.resolve(null),
+		thing: "number:1",
+		failed: "Could not save",
+		isSeen: () => true,
 	});
-	expect(sent).toEqual(["later"]);
+	await Promise.resolve();
+	startLeaving();
+	first.resolve("saved");
+	await note;
+	stopLeaving();
+	await number;
+	expect(sent).toEqual(["note:1"]);
+	expect(draftOf("e164:1")?.text).toBe("+15125550166");
+	expect(taskOf("e164:1").error).toStartWith("Not sent");
+});
+
+test("what can never be found out waits for somebody to look", async () => {
+	const { first, task } = twoEdits();
+	const running = task(
+		"provision:1",
+		() => first.promise,
+		() => Promise.reject(new Unknown("Nobody can say.")),
+	);
+	first.reject(new Unclear("Lost."));
+	await running;
+	expect(taskOf("provision:1")).toEqual({
+		running: false,
+		unclear: "Nobody can say.",
+		error: null,
+	});
 });
 
 test("while an outcome is unclear, nothing repeats the write", async () => {

@@ -44,6 +44,7 @@ import {
 	numberNamed,
 	numberOf,
 	numberPath,
+	recordOf,
 	saveNumber,
 	settleNumber,
 } from "../numbers";
@@ -382,7 +383,8 @@ function NumberOverride({ number }: { number: NumberView }) {
 							busy={running}
 							onClick={() =>
 								void runTask<unknown>(key, {
-									work: () => saveNumber(id, { e164: null }),
+									work: (turn) => saveNumber(id, { e164: null }, turn),
+									thing: recordOf(id),
 									settle: () => settleNumber(id, { e164: null }),
 									failed,
 									isSeen,
@@ -417,7 +419,8 @@ function NumberOverride({ number }: { number: NumberView }) {
 					onSubmit={(event) => {
 						event.preventDefault();
 						void saveDraft(key, {
-							save: (e164) => saveNumber(id, { e164 }),
+							save: (e164, turn) => saveNumber(id, { e164 }, turn),
+							thing: recordOf(id),
 							settle: (e164) => settleNumber(id, { e164 }),
 							failed,
 							isSeen,

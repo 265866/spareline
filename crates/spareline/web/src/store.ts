@@ -6,7 +6,6 @@ export type Store<T> = {
 	get: () => T;
 	set: (value: T) => void;
 	use: () => T;
-	subscribe: (listener: () => void) => () => void;
 };
 
 export function createStore<T>(initial: T): Store<T> {
@@ -26,6 +25,5 @@ export function createStore<T>(initial: T): Store<T> {
 			for (const listener of [...listeners]) listener();
 		},
 		use: () => useSyncExternalStore(subscribe, get, () => initial),
-		subscribe,
 	};
 }

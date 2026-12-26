@@ -65,12 +65,14 @@ export function saveDraft(
 	{
 		save,
 		settle,
+		thing,
 		failed,
 		isSeen,
 	}: {
-		save: (text: string) => Promise<unknown>;
+		save: (text: string, turn: number) => Promise<unknown>;
 		// See Work: what came of a save whose answer was unclear.
 		settle: (text: string) => Promise<true | null>;
+		thing: string;
 		failed: string;
 		isSeen: () => boolean;
 	},
@@ -79,8 +81,9 @@ export function saveDraft(
 	if (!sent) return Promise.resolve();
 	const isSame = () => draftOf(key)?.id === sent.id;
 	return runTask<unknown>(key, {
-		work: () => save(sent.text.trim()),
+		work: (turn) => save(sent.text.trim(), turn),
 		settle: () => settle(sent.text.trim()),
+		thing,
 		failed,
 		isSeen: () => isSame() && isSeen(),
 		done: () => {

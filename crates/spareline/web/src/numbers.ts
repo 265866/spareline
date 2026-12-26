@@ -4,7 +4,6 @@ import { toE164 } from "./phone-number";
 import type { Shape } from "./shape";
 import { BadAnswer } from "./shape";
 import { numberView } from "./shapes";
-import { inTurn } from "./tasks";
 
 export const NUMBERS = "/numbers";
 export const numberPath = (id: string | number) =>
@@ -54,20 +53,23 @@ function show(saved: NumberView): void {
 	);
 }
 
-// Edits a number, one edit after another.
-export function saveNumber(id: number, patch: NumberPatch): Promise<void> {
-	return inTurn(`number:${id}`, async () => {
-		const session = thisSession();
-		const saved = await send(
-			numberPath(id),
-			numberView,
-			(answer): answer is NumberView =>
-				answer.id === id && holds(answer, patch),
-			{ method: "PATCH", body: patch },
-		);
-		// The screens of a later session read for themselves.
-		if (session === thisSession()) show(saved);
-	});
+// What a record's edits wait for each other by.
+export const recordOf = (id: number): string => `number:${id}`;
+
+export async function saveNumber(
+	id: number,
+	patch: NumberPatch,
+	turn: number,
+): Promise<void> {
+	const session = thisSession();
+	const saved = await send(
+		numberPath(id),
+		numberView,
+		(answer): answer is NumberView => answer.id === id && holds(answer, patch),
+		{ method: "PATCH", body: patch, turn },
+	);
+	// The screens of a later session read for themselves.
+	if (session === thisSession()) show(saved);
 }
 
 // What came of an edit whose answer was unclear.

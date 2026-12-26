@@ -13,7 +13,15 @@ import {
 } from "pergola";
 import { useState } from "react";
 import type { AlertView } from "../api-types";
-import { act, actionKey, askToSetUp } from "../phone-actions";
+import {
+	type Action,
+	act,
+	actionKey,
+	askToSetUp,
+	dismissAction,
+	useFailure,
+	useIsAsking,
+} from "../phone-actions";
 import {
 	alertText,
 	bannerAlerts,
@@ -22,7 +30,7 @@ import {
 	safetyStatus,
 } from "../phone-status";
 import { useStatus } from "../status";
-import { dismissTask, useTask } from "../tasks";
+import { type Task, useTask } from "../tasks";
 import { Ago } from "./when";
 
 // One alert in one line, or two where the page is narrow. A sentence that
@@ -130,6 +138,7 @@ export function PhoneMonitor({
 	const format = useFormat();
 	const checking = useTask(actionKey(serial, "check"));
 	const provisioning = useTask(actionKey(serial, "provision"));
+	const isAsking = useIsAsking(serial);
 	if (!monitor.data && !monitor.error) return <Skeleton height={28} />;
 	const entry = monitor.data?.phones.find((phone) => phone.serial === serial);
 	const profile = monitor.data?.profile ?? null;
@@ -141,7 +150,9 @@ export function PhoneMonitor({
 	const provision = policy?.provision;
 	const note = provisionNote(provision);
 	const isOnline = entry.status === "online";
-	const isIdle = !checking.running && !provisioning.running;
+	const isIdle =
+		![checking, provisioning].some((task) => task.running || task.unclear) &&
+		!isAsking;
 	const isSettingUp = provisioning.running || policy?.busy === "provision";
 	const showSetup =
 		isSettingUp || (isOnline && check != null && needsSetup(check.results));
@@ -197,7 +208,7 @@ export function PhoneMonitor({
 						<Button
 							size="sm"
 							icon={<Wand2 size={12} />}
-							busy={isSettingUp}
+							busy={isSettingUp || isAsking}
 							disabled={!isOnline || !isIdle}
 							title={`Apply the ${profile.name} profile, then check every rule`}
 							onClick={() => void askToSetUp({ serial, title })}
@@ -222,24 +233,67 @@ export function PhoneMonitor({
 					{note} (<Ago at={provision.at} label="Set up" />)
 				</p>
 			)}
-			{(["check", "provision"] as const).map((action) => {
-				const { error, unclear } = action === "check" ? checking : provisioning;
-				return (
-					(error ?? unclear) && (
-						<Callout
-							key={action}
-							tone={error ? "danger" : "warning"}
-							look="line"
-							announce="soon"
-							onDismiss={
-								error ? () => dismissTask(actionKey(serial, action)) : undefined
-							}
-						>
-							{error ?? unclear}
-						</Callout>
-					)
-				);
-			})}
+			<ActionNote
+				action="check"
+				serial={serial}
+				task={checking}
+				shown={check ?? null}
+			/>
+			<ActionNote
+				action="provision"
+				serial={serial}
+				task={provisioning}
+				shown={provision ?? null}
+			/>
 		</div>
+	);
+}
+
+// How the last check or set-up somebody asked for ended, where the card does
+// not say it already.
+function ActionNote({
+	action,
+	serial,
+	task: { running, error, unclear },
+	shown,
+}: {
+	action: Action;
+	serial: string;
+	task: Task;
+	// The report the phone's status has.
+	shown: { at: string; error: string | null } | null;
+}) {
+	const key = actionKey(serial, action);
+	const failure = useFailure(key);
+	const isTold =
+		failure !== undefined &&
+		shown?.at === failure.at &&
+		shown.error === failure.reason;
+	const text = error ?? unclear;
+	return (
+		<>
+			{failure && !isTold && (
+				<Callout
+					tone="danger"
+					look="line"
+					announce="soon"
+					onDismiss={() => dismissAction(key)}
+				>
+					{action === "check" ? "The check failed" : "Set up failed"} (
+					<Ago at={failure.at} label="Started" />
+					): {failure.reason}
+				</Callout>
+			)}
+			{text && (
+				<Callout
+					tone={error ? "danger" : "warning"}
+					look="line"
+					announce="soon"
+					onDismiss={running ? undefined : () => dismissAction(key)}
+				>
+					{text}
+				</Callout>
+			)}
+		</>
 	);
 }

@@ -122,6 +122,9 @@ export function useMessages(
 		let again = false;
 		// The list quotes a number that has changed, so it is read as a whole.
 		let anew = false;
+		// Moves on when the whole list is read, so a page asked for before that
+		// is asked for again, also when it would start at the same text.
+		let generation = 0;
 		let older = false;
 		let missed = false;
 		const read = (part: Part) => {
@@ -161,6 +164,13 @@ export function useMessages(
 				anew = true;
 				throw reason;
 			});
+			if (list.length > limit && limit < MAX_PAGE) {
+				// Older texts came meanwhile, and stay part of the list.
+				anew = true;
+				again = true;
+				return;
+			}
+			generation += 1;
 			newest = page.cursor;
 			show(page.messages);
 			setOlder(page, limit);
@@ -199,11 +209,13 @@ export function useMessages(
 			older = true;
 			setLoadingOlder(true);
 			setOlderError(null);
-			const before = oldest;
 			try {
-				const page = await read({ before, limit: pageSize });
-				// The whole list was read meanwhile, from another end.
-				if (oldest !== before) return;
+				let page: MessagePageView;
+				let asked: number;
+				do {
+					asked = generation;
+					page = await read({ before: oldest, limit: pageSize });
+				} while (asked !== generation);
 				setOlder(page, pageSize);
 				show(merge(list, page.messages));
 			} catch (reason) {

@@ -10,7 +10,7 @@ import {
 	useDraft,
 } from "../drafts";
 import { formatNumber } from "../format";
-import { isNoteOpen, saveNumber, settleNumber } from "../numbers";
+import { isNoteOpen, recordOf, saveNumber, settleNumber } from "../numbers";
 import { useTask } from "../tasks";
 
 export const noteKey = (id: number) => `note:${id}`;
@@ -73,7 +73,8 @@ export function NoteEditor({
 	}
 	const save = () =>
 		void saveDraft(key, {
-			save: (note) => saveNumber(number.id, { note }),
+			save: (note, turn) => saveNumber(number.id, { note }, turn),
+			thing: recordOf(number.id),
 			settle: (note) => settleNumber(number.id, { note }),
 			failed: `Could not save the note of ${formatNumber(number.e164)}`,
 			isSeen: () => isNoteOpen(number.id),

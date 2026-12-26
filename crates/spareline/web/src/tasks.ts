@@ -1,5 +1,11 @@
 import { toast } from "pergola";
-import { onForget, SessionOver, thisPerson, thisSession } from "./account";
+import {
+	mustCount,
+	onForget,
+	SessionOver,
+	thisPerson,
+	thisTurn,
+} from "./account";
 import { errorText, Unclear } from "./api";
 import { createStore } from "./store";
 
@@ -41,12 +47,20 @@ const FIRST_CHECK_MS = 1_000;
 const MAX_CHECK_MS = 15_000;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+// What came of a write cannot be found out any more, so somebody has to look.
+export class Unknown extends Error {}
+
 export type Work<T> = {
-	work: () => Promise<T>;
+	// Gets the turn it was asked in, which every write has to name.
+	work: (turn: number) => Promise<T>;
 	// Finds out what came of a write whose answer was unclear, from a read that
 	// begins now: what `work` would have answered, or null when nothing was
-	// changed. It throws while it cannot tell. Without it, somebody has to look.
+	// changed. It throws while it cannot tell, and Unknown once it never will.
+	// Without it, somebody has to look.
 	settle?: () => Promise<T | null>;
+	// What it changes. Tasks for the same thing go one after another, each
+	// once the outcome of the one before is known.
+	thing?: string;
 	done?: (answer: T) => void;
 	// The toast's title: "Could not check DEMO1".
 	failed: string;
@@ -59,75 +73,64 @@ export type Work<T> = {
 // toast otherwise.
 export async function runTask<T>(
 	key: string,
-	{ work, settle, done, failed, isSeen }: Work<T>,
+	{ work, settle, thing, done, failed, isSeen }: Work<T>,
 ): Promise<void> {
 	const before = taskOf(key);
 	if (before.running || before.unclear) return;
-	const person = thisPerson();
+	const [person, turn] = [thisPerson(), thisTurn()];
 	const isTheirs = () => person === thisPerson();
 	put(key, { running: true });
-	const end = (task: Partial<Task> | null, told: string | null) => {
-		const stays = task?.unclear != null;
-		put(key, stays || (task && isSeen()) ? task : null);
-		if (told !== null && !isSeen())
-			toast({ tone: "danger", about: key, title: failed, detail: told });
+
+	const findOut = async (message: string): Promise<T> => {
+		if (!settle)
+			throw new Unknown(`${message} It may have been done all the same.`);
+		if (isTheirs())
+			put(key, {
+				running: true,
+				unclear: `${message} Finding out whether it was done.`,
+			});
+		for (let wait = FIRST_CHECK_MS; ; wait = Math.min(MAX_CHECK_MS, wait * 2)) {
+			if (!isTheirs()) throw new SessionOver("The session ended.");
+			const answer = await settle().catch((reason: unknown) => {
+				if (reason instanceof Unknown) throw reason;
+				return undefined;
+			});
+			if (answer === null) throw new Error(`${message} It was not done.`);
+			if (answer !== undefined) return answer;
+			await pause(wait);
+		}
 	};
-	const finish = (answer: T) => {
+	const perform = () => {
+		mustCount(turn);
+		return work(turn).catch((reason: unknown) => {
+			if (!(reason instanceof Unclear)) throw reason;
+			return findOut(reason.message);
+		});
+	};
+
+	try {
+		const answer = await (thing === undefined
+			? perform()
+			: inTurn(thing, perform));
+		if (!isTheirs()) return;
 		put(key, null);
 		done?.(answer);
-	};
-	try {
-		const answer = await work();
-		if (isTheirs()) finish(answer);
-		return;
 	} catch (reason) {
 		if (!isTheirs()) return;
-		if (!(reason instanceof Unclear)) {
-			const error = errorText(reason);
-			end({ error }, error);
-			return;
-		}
-		const { message } = reason;
-		if (!settle) {
-			const unclear = `${message} It may have been done all the same.`;
-			end({ unclear }, unclear);
-			return;
-		}
-		put(key, {
-			running: true,
-			unclear: `${message} Finding out whether it was done.`,
-		});
-		for (let wait = FIRST_CHECK_MS; ; wait = Math.min(MAX_CHECK_MS, wait * 2)) {
-			const answer = await settle().catch(() => undefined);
-			if (!isTheirs()) return;
-			if (answer === undefined) {
-				await pause(wait);
-				if (!isTheirs()) return;
-				continue;
-			}
-			if (answer !== null) finish(answer);
-			else {
-				const error = `${message} It was not done.`;
-				end({ error }, error);
-			}
-			return;
-		}
+		const told = errorText(reason);
+		const isUnknown = reason instanceof Unknown;
+		if (isUnknown) put(key, { unclear: told });
+		else put(key, isSeen() ? { error: told } : null);
+		if (!isSeen())
+			toast({ tone: "danger", about: key, title: failed, detail: told });
 	}
 }
 
 const turns = new Map<string, Promise<unknown>>();
 
-// Starts `work` once what was asked for the same thing before has ended, so
-// two writes to it never cross. Work still waiting when its session ends is
-// never sent.
+// Starts `work` once what was asked for the same thing before has ended.
 export function inTurn<T>(thing: string, work: () => Promise<T>): Promise<T> {
-	const session = thisSession();
-	const start = () => {
-		if (session !== thisSession())
-			throw new SessionOver("The session ended before this was sent.");
-		return work();
-	};
-	const mine = (turns.get(thing) ?? Promise.resolve()).then(start, start);
+	const mine = (turns.get(thing) ?? Promise.resolve()).then(work, work);
 	turns.set(thing, mine);
 	const forget = () => {
 		if (turns.get(thing) === mine) turns.delete(thing);

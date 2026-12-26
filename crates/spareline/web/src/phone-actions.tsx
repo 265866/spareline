@@ -1,11 +1,20 @@
 import { cancelConfirm, confirm, toast } from "pergola";
-import { thisSession } from "./account";
-import { api, confirmed, type StatusView, send, Unclear } from "./api";
+import { onForget, thisTurn } from "./account";
+import {
+	api,
+	confirmed,
+	errorText,
+	type StatusView,
+	send,
+	Unclear,
+} from "./api";
 import type { CheckReportView, ProvisionReportView } from "./api-types";
+import { watchAnswers } from "./freshness";
 import { needsSetup } from "./phone-status";
 import * as shapes from "./shapes";
 import { latestStatus } from "./status";
-import { dismissTask, isRunning, runTask } from "./tasks";
+import { createStore } from "./store";
+import { dismissTask, isRunning, runTask, taskOf, Unknown } from "./tasks";
 
 export type Action = "check" | "provision";
 export const actionKey = (serial: string, action: Action) =>
@@ -30,73 +39,127 @@ function reportOf(
 	return phoneIn(status, serial)?.policy?.[action] ?? null;
 }
 
+const timeOf = (report: Report | null | undefined): number =>
+	report ? Date.parse(report.at) : 0;
+
+// Why the last try failed on the phone, by the action's key. The action says
+// so itself, and no later read takes it back. Somebody has to dismiss it.
+export type Failure = { at: string; reason: string };
+const failures = createStore<ReadonlyMap<string, Failure>>(new Map());
+onForget(() => failures.set(new Map()));
+export const useFailure = (key: string): Failure | undefined =>
+	failures.use().get(key);
+
+export function dismissAction(key: string): void {
+	const next = new Map(failures.get());
+	next.delete(key);
+	failures.set(next);
+	dismissTask(key);
+}
+
+const WORDS = {
+	check: {
+		failed: (serial: string) => `The check of ${serial} failed`,
+		unsent: (serial: string) => `Could not check ${serial}`,
+		partly: (serial: string) => `${serial} was checked`,
+	},
+	provision: {
+		failed: (serial: string) => `Setting up ${serial} failed`,
+		unsent: (serial: string) => `Could not set up ${serial}`,
+		partly: (serial: string) => `${serial} was set up, and not all of it holds`,
+	},
+};
+
+// How often a status may miss a report the server gave, before nobody can
+// say any more whether it holds.
+const MAX_MISSES = 5;
+
 // Sends a check or a set-up. The report that answers it does not name the
-// phone, so it counts once the phone's own status has it too.
+// phone, so a good one counts once the phone's own status has it, or a later
+// one. A report of a failure is told whatever the status says.
 export function act(serial: string, action: Action): void {
-	const other = action === "check" ? "provision" : "check";
-	if (isRunning(actionKey(serial, other))) return;
-	dismissTask(actionKey(serial, other));
-	const path = `/phones/${encodeURIComponent(serial)}/${action}`;
-	const before = reportOf(latestStatus.get(), serial, action)?.at;
-	const isNew = (report: Report | null): report is Report =>
-		report !== null && report.at !== before;
-	void runTask<Report>(actionKey(serial, action), {
-		work: async () => {
-			const report = await send<Report, Report>(
-				path,
+	const key = actionKey(serial, action);
+	const other = actionKey(serial, action === "check" ? "provision" : "check");
+	if (isRunning(other) || isRunning(key) || taskOf(key).unclear) return;
+	dismissAction(other);
+	dismissAction(key);
+	const words = WORDS[action];
+	const before = timeOf(reportOf(latestStatus.get(), serial, action));
+	let given: Report | null = null;
+	let misses = 0;
+
+	const verify = async (): Promise<Report> => {
+		const status = await readStatus();
+		show(status);
+		const known = reportOf(status, serial, action);
+		if (given && timeOf(known) >= timeOf(given)) return given;
+		// Without a report of its own, any set-up since then settles it, and only
+		// a check that somebody asked for.
+		if (
+			!given &&
+			known &&
+			timeOf(known) > before &&
+			(!("reason" in known) || known.reason === "manual")
+		)
+			return known;
+		// The server queues it behind the phone's other work.
+		if (phoneIn(status, serial)?.policy?.busy) throw new Error("Still busy.");
+		misses += 1;
+		if (misses < MAX_MISSES) throw new Error("Not there yet.");
+		throw new Unknown(
+			given
+				? "The server answered that it was done, and the phone's status does not show it."
+				: "Nobody can say whether it was done, wholly or in part. Look at the phone's rules before you try again.",
+		);
+	};
+	void runTask<Report>(key, {
+		work: async (at) => {
+			given = await send<Report, Report>(
+				`/phones/${encodeURIComponent(serial)}/${action}`,
 				action === "check" ? shapes.checkReport : shapes.provisionReport,
 				(answer): answer is Report =>
-					isNew(answer) &&
+					timeOf(answer) > before &&
 					(!("reason" in answer) || answer.reason === "manual"),
 				// A JSON body makes the request one a cross-site form cannot send.
 				// It waits, because a phone may take minutes.
-				{ method: "POST", body: {}, limit: null },
+				{ method: "POST", body: {}, limit: null, turn: at },
 			);
-			// Busy until the phone's new state is on screen.
-			const status = await readStatus().catch(() => null);
-			if (!status) return report;
-			show(status);
-			if (!isNew(reportOf(status, serial, action)))
-				throw new Unclear("The phone's status does not show it.");
-			return report;
+			if (given.error) {
+				// Busy until the phone's new state is on screen, if it can be read.
+				await readStatus().then(show, () => {});
+				return given;
+			}
+			return verify().catch(() => {
+				throw new Unclear("The phone's status does not show it yet.");
+			});
 		},
-		settle: async () => {
-			const status = await readStatus();
-			show(status);
-			const report = reportOf(status, serial, action);
-			if (isNew(report)) return report;
-			// The server queues it behind the phone's other work.
-			if (phoneIn(status, serial)?.policy?.busy)
-				throw new Error("The phone is still busy.");
-			return null;
-		},
-		failed:
-			action === "check"
-				? `Could not check ${serial}`
-				: `Could not set up ${serial}`,
+		settle: verify,
+		failed: words.unsent(serial),
 		isSeen,
 		done: (report) => {
-			// The phone's card says all of this, where it is on screen.
-			if (isSeen()) return;
+			if (report.error) {
+				failures.set(
+					new Map(failures.get()).set(key, {
+						at: report.at,
+						reason: report.error,
+					}),
+				);
+				if (!isSeen())
+					toast({
+						tone: "danger",
+						about: key,
+						title: words.failed(serial),
+						detail: report.error,
+					});
+				return;
+			}
 			const failing = report.results.filter(({ ok }) => !ok).length;
-			if (report.error)
-				toast({
-					tone: "danger",
-					about: actionKey(serial, action),
-					title:
-						action === "check"
-							? `The check of ${serial} failed`
-							: `Setting up ${serial} failed`,
-					detail: report.error,
-				});
-			else if (failing > 0)
+			// The phone's card says this, where it is on screen.
+			if (failing > 0 && !isSeen())
 				toast({
 					tone: "warning",
-					about: actionKey(serial, action),
-					title:
-						action === "check"
-							? `${serial} was checked`
-							: `${serial} was set up, and not all of it holds`,
+					about: key,
+					title: words.partly(serial),
 					detail: `${failing} rule${failing === 1 ? "" : "s"} failed.`,
 				});
 		},
@@ -161,49 +224,99 @@ function ask(
 // A press this soon after a question changed was meant for the one before.
 const TOO_SOON_MS = 600;
 
-const asking = new Set<string>();
+// The phones whose question is open, or is being read.
+const asking = createStore<ReadonlySet<string>>(new Set());
+export const useIsAsking = (serial: string): boolean =>
+	asking.use().has(serial);
 
-// Asks with the server's own words, read before the question and again before
-// the answer is sent. If they change, also while the question is open, it
-// asks anew, so nobody agrees to what they have not read.
+function setAsking(serial: string, isAsking: boolean): void {
+	const next = new Set(asking.get());
+	if (isAsking) next.add(serial);
+	else next.delete(serial);
+	asking.set(next);
+}
+
+// Asks with the server's own words, and sends only what was agreed to. From
+// the first read until the request goes out it hears every status that comes,
+// also one that is older than another. One that says something else has it
+// read again, and a question whose words no longer hold is asked anew.
 export async function askToSetUp(phone: {
 	serial: string;
 	title: string;
 }): Promise<void> {
 	const { serial } = phone;
-	if (asking.has(serial)) return;
-	asking.add(serial);
-	const session = thisSession();
+	if (asking.get().has(serial)) return;
+	setAsking(serial, true);
+	const turn = thisTurn();
+	const isOver = () => turn !== thisTurn();
+	const readFacts = async () => setupFacts(await readStatus(), serial);
+
+	let shown: SetupFacts | null = null;
+	// Something contradicted the question since it was last read.
+	let isDoubted = false;
+	let onDoubt = () => {};
+	const unwatch = watchAnswers("status", (answer) => {
+		const now = setupFacts(answer as StatusView, serial);
+		if (!shown || isSameQuestion(now, shown)) return;
+		isDoubted = true;
+		onDoubt();
+	});
+
+	// The question's answer: whether somebody agreed, or what it is now.
+	const answerTo = async (
+		profile: Profile,
+		hasChanged: boolean,
+	): Promise<boolean | SetupFacts> => {
+		let changedTo: SetupFacts | null = null;
+		let isReading = false;
+		onDoubt = () => {
+			if (isReading) return;
+			isReading = true;
+			readFacts()
+				.then((now) => {
+					if (!shown || isSameQuestion(now, shown)) return;
+					changedTo = now;
+					cancelConfirm();
+				})
+				// The question stays, and is read again before anything is sent.
+				.catch(() => {})
+				.finally(() => {
+					isReading = false;
+				});
+		};
+		const askedAt = performance.now();
+		const isAgreed = await ask(phone, profile, hasChanged);
+		onDoubt = () => {};
+		if (changedTo) return changedTo;
+		// Too soon to have been read, so it is asked once more.
+		if (isAgreed && hasChanged && performance.now() - askedAt < TOO_SOON_MS)
+			return { profile };
+		return isAgreed;
+	};
+
 	try {
-		let facts = setupFacts(await readStatus(), serial);
+		let facts = await readFacts();
 		let hasChanged = false;
-		while ("profile" in facts) {
-			const shown: SetupFacts = facts;
-			let changedTo: SetupFacts | null = null;
-			const unwatch = latestStatus.subscribe(() => {
-				const status = latestStatus.get();
-				if (!status || changedTo) return;
-				const now = setupFacts(status, serial);
-				if (isSameQuestion(now, shown)) return;
-				changedTo = now;
-				cancelConfirm();
-			});
-			const askedAt = performance.now();
-			const isAgreed = await ask(phone, shown.profile, hasChanged).finally(
-				unwatch,
-			);
-			if (session !== thisSession()) return;
-			if (!isAgreed && !changedTo) return;
-			const isTooSoon = hasChanged && performance.now() - askedAt < TOO_SOON_MS;
-			facts = changedTo ?? setupFacts(await readStatus(), serial);
-			if (session !== thisSession()) return;
-			if (isAgreed && !isTooSoon && isSameQuestion(facts, shown)) {
+		while ("profile" in facts && !isOver()) {
+			shown = facts;
+			const answer = await answerTo(facts.profile, hasChanged);
+			if (answer === false || isOver()) return;
+			hasChanged = true;
+			if (answer !== true) {
+				facts = answer;
+				continue;
+			}
+			do {
+				isDoubted = false;
+				facts = await readFacts();
+				if (isOver()) return;
+			} while (isDoubted && isSameQuestion(facts, shown));
+			if (isSameQuestion(facts, shown)) {
 				act(serial, "provision");
 				return;
 			}
-			hasChanged = true;
 		}
-		if ("reason" in facts)
+		if ("reason" in facts && !isOver())
 			toast({
 				tone: "info",
 				about: serial,
@@ -212,14 +325,15 @@ export async function askToSetUp(phone: {
 				duration: 8000,
 			});
 	} catch (reason) {
-		if (session !== thisSession()) return;
+		if (isOver()) return;
 		toast({
 			tone: "danger",
 			about: serial,
 			title: `${serial} was not set up`,
-			detail: `What Set up phone does could not be read. ${reason instanceof Error ? reason.message : reason}`,
+			detail: `What Set up phone does could not be read. ${errorText(reason)}`,
 		});
 	} finally {
-		asking.delete(serial);
+		unwatch();
+		setAsking(serial, false);
 	}
 }

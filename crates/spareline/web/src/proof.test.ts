@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { endSession, forgetPerson, startSession } from "./account";
+import {
+	endSession,
+	forgetPerson,
+	startLeaving,
+	startSession,
+	stopLeaving,
+	thisTurn,
+} from "./account";
 import { ApiError, api, send, Unclear } from "./api";
 import type { ApiKeyView, NumberView, StatusView } from "./api-types";
 import { ago } from "./format";
-import { isAsked } from "./key-actions";
+import { isAsked, standingOf } from "./key-actions";
 import { holds, numberNamed, numberOf } from "./numbers";
 import { isSameQuestion, setupFacts } from "./phone-actions";
 import { isRecordId, toE164 } from "./phone-number";
@@ -83,6 +90,27 @@ test("a new key counts only as the one that was asked for", () => {
 	expect(isGood({}, "other")).toBe(false);
 });
 
+test("a key is the one asked about only when all that names it matches", () => {
+	const key: ApiKeyView = {
+		id: 5,
+		user: "demo",
+		name: "Backup",
+		scope: "read",
+		prefix: "sl_abc",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		lastUsedAt: null,
+		revokedAt: null,
+	};
+	const used = { ...key, lastUsedAt: "2026-01-02T00:00:00.000Z" };
+	const revoked = { ...key, revokedAt: "2026-01-02T00:00:00.000Z" };
+	expect(standingOf(key, [used])).toBe("active");
+	expect(standingOf(key, [revoked])).toBe("revoked");
+	expect(standingOf(key, [{ ...revoked, name: "Other" }])).toBe("changed");
+	expect(standingOf(key, [{ ...key, prefix: "sl_xyz" }])).toBe("changed");
+	expect(standingOf(key, [{ ...key, id: 6 }])).toBe("missing");
+	expect(standingOf(key, [])).toBe("missing");
+});
+
 const status = (removesApps: boolean, isOnline = true): StatusView =>
 	({
 		phones: [
@@ -156,6 +184,7 @@ test("only a refusal says that a write changed nothing", async () => {
 	const write = () =>
 		send("/x", done, (value): value is { ok: true } => value.ok, {
 			method: "POST",
+			turn: thisTurn(),
 		});
 	answer(Promise.resolve(new Response('{"error":"no"}', { status: 409 })));
 	await expect(write()).rejects.toThrow(ApiError);
@@ -167,4 +196,131 @@ test("only a refusal says that a write changed nothing", async () => {
 	await expect(write()).rejects.toThrow(Unclear);
 	answer(Promise.resolve(new Response('{"ok":true}')));
 	expect(await write()).toEqual({ ok: true });
+});
+
+// Requests the test answers one by one, in any order.
+function heldFetch() {
+	const calls: { path: string; answer: (body: unknown) => void }[] = [];
+	globalThis.fetch = ((path: string) =>
+		new Promise<Response>((resolve) => {
+			calls.push({
+				path,
+				answer: (body) => resolve(new Response(JSON.stringify(body))),
+			});
+		})) as never;
+	return calls;
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const record = (note: string) => ({ ...number, note });
+
+test("a read that began before a write ended is dropped and read again", async () => {
+	const calls = heldFetch();
+	const read = api("/numbers/7", numberOf(7));
+	const write = send(
+		"/numbers/7",
+		numberOf(7),
+		(answer): answer is NumberView => answer.note === "new",
+		{ method: "PATCH", turn: thisTurn() },
+	);
+	calls[1]?.answer(record("new"));
+	await write;
+	calls[0]?.answer(record("old"));
+	await settled();
+	expect(calls).toHaveLength(3);
+	calls[2]?.answer(record("new"));
+	expect((await read).note).toBe("new");
+});
+
+test("a write whose answer is unclear makes older reads begin again too", async () => {
+	const calls = heldFetch();
+	const read = api("/numbers", (value) => value);
+	const write = send(
+		"/numbers/7",
+		numberOf(7),
+		(answer): answer is NumberView => answer.note === "new",
+		{ method: "PATCH", turn: thisTurn() },
+	);
+	calls[1]?.answer({});
+	await expect(write).rejects.toThrow(Unclear);
+	calls[0]?.answer("old");
+	await settled();
+	calls[2]?.answer("new");
+	expect(await read).toBe("new" as never);
+});
+
+test("of two reads the one that began last wins, whichever ends last", async () => {
+	const calls = heldFetch();
+	const read = () => api("/status", (value) => value as string);
+	const [first, second] = [read(), read()];
+	calls[1]?.answer("second");
+	expect(await second).toBe("second");
+	calls[0]?.answer("first");
+	await settled();
+	calls[2]?.answer("third");
+	expect(await first).toBe("third");
+	// The other way round, the older one was right when it came.
+	const [older, newer] = [read(), read()];
+	calls[3]?.answer("older");
+	expect(await older).toBe("older");
+	calls[4]?.answer("newer");
+	expect(await newer).toBe("newer");
+	expect(calls).toHaveLength(5);
+});
+
+test("other records, and a refused write, leave a read alone", async () => {
+	const calls = heldFetch();
+	const read = api("/numbers/7", numberOf(7));
+	const other = send(
+		"/numbers/8",
+		(value) => value,
+		(_): _ is unknown => true,
+		{
+			method: "PATCH",
+			turn: thisTurn(),
+		},
+	);
+	calls[1]?.answer({});
+	await other;
+	calls[0]?.answer(record("old"));
+	expect((await read).note).toBe("old");
+	expect(calls).toHaveLength(2);
+});
+
+test("once a sign-out starts, nothing asked before it is sent, also if it fails", async () => {
+	const calls = heldFetch();
+	const write = (turn: number) =>
+		send("/x", done, (value): value is { ok: true } => value.ok, {
+			method: "POST",
+			turn,
+		});
+	const before = thisTurn();
+	startLeaving();
+	await expect(write(before)).rejects.toThrow("Not sent");
+	await expect(write(thisTurn())).rejects.toThrow("Not sent");
+	stopLeaving();
+	await expect(write(before)).rejects.toThrow("Not sent");
+	expect(calls).toHaveLength(0);
+	const after = write(thisTurn());
+	calls[0]?.answer({ ok: true });
+	expect(await after).toEqual({ ok: true });
+});
+
+test("reads need no AbortSignal.any, and still end with their caller", async () => {
+	const { any } = AbortSignal;
+	Reflect.deleteProperty(AbortSignal, "any");
+	try {
+		globalThis.fetch = ((_: string, init: RequestInit) =>
+			new Promise((_resolve, reject) => {
+				init.signal?.addEventListener("abort", () => reject(new Error("gone")));
+			})) as never;
+		const gone = new AbortController();
+		const read = api("/status", done, { signal: gone.signal });
+		gone.abort();
+		await expect(read).rejects.toThrow("gone");
+		await expect(api("/status", done, { limit: 1 })).rejects.toThrow(
+			"too long",
+		);
+	} finally {
+		AbortSignal.any = any;
+	}
 });

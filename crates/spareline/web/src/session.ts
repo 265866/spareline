@@ -6,13 +6,17 @@ import {
 	onForget,
 	onSessionEnd,
 	personName,
+	startLeaving,
 	startSession,
+	stopLeaving,
 	thisSession,
 } from "./account";
 import {
 	ApiError,
 	errorText,
-	readJson,
+	jsonOf,
+	recheckSession,
+	refusal,
 	request,
 	SIGNED_OUT_EVENT,
 } from "./api";
@@ -31,29 +35,21 @@ onForget(clearToasts);
 
 const signedOut = object<{ noUsers?: boolean }>({});
 
-type Answer = { name: string } | { noUsers: boolean };
+type Who = { name: string } | { noUsers: boolean };
 
 // Asks the server who is signed in.
-async function readSession(): Promise<Answer> {
-	const response = await request("/auth/me");
-	if (!response.ok && response.status !== 401)
-		throw new ApiError(
-			response.status,
-			`The server answered with an error (${response.status}).`,
-		);
-	const answer = await readJson(response);
-	if (!response.ok) return { noUsers: signedOut(answer, "").noUsers === true };
-	return { name: shapes.signedIn(answer, "").user.name };
+async function readSession(): Promise<Who> {
+	const answer = await request("/auth/me");
+	if (!answer.ok && answer.status !== 401) throw refusal(answer);
+	const value = jsonOf(answer);
+	if (!answer.ok) return { noUsers: signedOut(value, "").noUsers === true };
+	return { name: shapes.signedIn(value, "").user.name };
 }
 
-async function post(path: string, body: unknown): Promise<Response> {
-	const response = await request(path, { method: "POST", body });
-	if (response.ok) return response;
-	const answer = object<{ error?: unknown }>({})(await readJson(response), "");
-	throw new ApiError(
-		response.status,
-		typeof answer.error === "string" ? answer.error : response.statusText,
-	);
+async function post(path: string, body: unknown): Promise<unknown> {
+	const answer = await request(path, { method: "POST", body });
+	if (!answer.ok) throw refusal(answer);
+	return jsonOf(answer);
 }
 
 // One question or sign-out at a time. Who asks meanwhile gets its answer.
@@ -106,20 +102,22 @@ export function useSession() {
 	}, [refresh]);
 
 	const signIn = useCallback(async (name: string, password: string) => {
-		const response = await post("/auth/login", { name, password });
-		const { user } = shapes.signedIn(await readJson(response), "");
+		const answer = await post("/auth/login", { name, password });
+		const { user } = shapes.signedIn(answer, "");
 		startSession(user.name);
 		setSession({ state: "signed-in", name: user.name });
 	}, []);
 
 	const signOut = useCallback(() => {
 		leaving ??= (async () => {
+			startLeaving();
 			try {
-				const response = await post("/auth/logout", {});
-				shapes.done(await readJson(response), "");
+				shapes.done(await post("/auth/logout", {}), "");
 			} catch (reason) {
 				if (!(reason instanceof ApiError && reason.status === 401))
 					throw reason;
+			} finally {
+				stopLeaving();
 			}
 			endSession();
 			forgetPerson();
@@ -127,6 +125,8 @@ export function useSession() {
 		})().finally(() => {
 			leaving = null;
 		});
+		// A sign-out whose answer was lost may have worked.
+		leaving.catch(() => recheckSession());
 		return leaving;
 	}, []);
 

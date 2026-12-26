@@ -1,4 +1,4 @@
-import { onForget, personName } from "./account";
+import { onForget, personName, thisTurn } from "./account";
 import { type ApiKeyView, api, confirmed, send, Unclear } from "./api";
 import * as shapes from "./shapes";
 import { createStore } from "./store";
@@ -53,14 +53,14 @@ export function createKey(
 ): Promise<void> {
 	if (lostKey.get()) return Promise.resolve();
 	let known: ReadonlySet<number> = new Set();
-	const create = async (): Promise<NewKey> => {
+	const create = async (turn: number): Promise<NewKey> => {
 		// Afterwards only a key that was not there before can be the new one.
 		known = new Set((await readKeys()).keys.map(({ id }) => id));
 		return send(
 			KEYS,
 			shapes.newApiKey,
 			(answer): answer is NewKey => isAsked(answer, asked, known, personName()),
-			{ method: "POST", body: asked },
+			{ method: "POST", body: asked, turn },
 		);
 	};
 	return runTask<NewKey | LostKey>(CREATE, {
@@ -97,27 +97,51 @@ export function dismissLostKey(): void {
 	dismissTask(CREATE);
 }
 
+// What the list says about a key that somebody was asked about. Revoked keys
+// stay in it, so one that is missing says nothing about its state.
+type Standing = "active" | "revoked" | "changed" | "missing";
+
+export function standingOf(asked: ApiKeyView, keys: ApiKeyView[]): Standing {
+	const now = keys.find(({ id }) => id === asked.id);
+	if (!now) return "missing";
+	if (
+		now.name !== asked.name ||
+		now.prefix !== asked.prefix ||
+		now.scope !== asked.scope ||
+		now.user !== asked.user ||
+		now.createdAt !== asked.createdAt
+	)
+		return "changed";
+	return now.revokedAt === null ? "active" : "revoked";
+}
+
+const UNSENT: Record<"changed" | "missing", string> = {
+	changed:
+		"Nothing was sent. This is another key by now. Close this and look at the list again.",
+	missing:
+		"Nothing was sent. The key is not in the list, so nobody can say whether it still works.",
+};
+
 // Revokes a key. It throws what the question should show, and ends well only
 // once the server says that this very key is revoked.
 export async function revokeKey(asked: ApiKeyView): Promise<void> {
-	const isRevoked = async (): Promise<boolean> => {
+	const turn = thisTurn();
+	const read = async (): Promise<Standing> => {
 		const keys = await readKeys();
 		show(keys);
-		const now = keys.keys.find(({ id }) => id === asked.id);
-		return now === undefined || now.revokedAt !== null;
+		return standingOf(asked, keys.keys);
 	};
-	// Somebody else, or a try whose answer was lost, may have done it.
-	if (await isRevoked()) return;
+	// Somebody else, or a try whose answer was lost, may have revoked it.
+	const before = await read();
+	if (before === "revoked") return;
+	if (before !== "active") throw new Error(UNSENT[before]);
 	try {
 		const { revokedAt } = await send(
 			`${KEYS}/${asked.id}`,
 			shapes.apiKey,
 			(answer): answer is ApiKeyView & { revokedAt: string } =>
-				answer.id === asked.id &&
-				answer.name === asked.name &&
-				answer.prefix === asked.prefix &&
-				answer.revokedAt !== null,
-			{ method: "DELETE" },
+				standingOf(asked, [answer]) === "revoked",
+			{ method: "DELETE", turn },
 		);
 		confirmed<Keys>(KEYS, ({ keys }) => ({
 			keys: keys.map((one) =>
@@ -126,11 +150,13 @@ export async function revokeKey(asked: ApiKeyView): Promise<void> {
 		}));
 	} catch (reason) {
 		if (!(reason instanceof Unclear)) throw reason;
-		const revoked = await isRevoked().catch(() => {
-			throw new Error(
-				`${reason.message} The key may be revoked, and the list cannot be read now.`,
-			);
-		});
-		if (!revoked) throw new Error(`${reason.message} The key is still active.`);
+		const { message } = reason;
+		const after = await read().catch(() => null);
+		if (after === "revoked") return;
+		throw new Error(
+			after === "active"
+				? `${message} The key is still active.`
+				: `${message} Nobody can say whether the key was revoked. Look at the list again.`,
+		);
 	}
 }

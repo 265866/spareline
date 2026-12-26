@@ -49,7 +49,7 @@ function PasswordForm({ name }: { name: string }) {
 		event.preventDefault();
 		changed.set(false);
 		void runTask(PASSWORD, {
-			work: () =>
+			work: (turn) =>
 				send(
 					"/auth/password",
 					done,
@@ -57,6 +57,7 @@ function PasswordForm({ name }: { name: string }) {
 					{
 						method: "POST",
 						body: { current, next },
+						turn,
 					},
 				),
 			failed: "Could not change the password",
