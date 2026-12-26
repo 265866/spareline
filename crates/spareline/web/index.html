@@ -2,13 +2,47 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, viewport-fit=cover"
+		/>
 		<meta name="color-scheme" content="dark light" />
 		<title>spareline</title>
+		<!-- themeScript() of Pergola for the key in src/theme.ts; a test compares them. -->
+		<script>
+(function () {
+  var root = document.documentElement;
+  var choice = "auto";
+  try {
+    var found = /\b(dark|light|auto|system|white)\b/.exec(localStorage.getItem("spareline.theme") || "");
+    if (found) choice = found[1];
+  } catch (error) {}
+  if (choice === "system") choice = "auto";
+  if (choice === "white") choice = "light";
+  var dark = choice === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches : choice === "dark";
+  root.setAttribute("data-theme", choice);
+  root.setAttribute("data-pg-mode", dark ? "dark" : "light");
+})();
+</script>
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23111%27/%3E%3Cpath d=%27M11 7h10v18H11zM15 21.5h2%27 fill=%27none%27 stroke=%27%23f5f5f5%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E" />
 		<link rel="stylesheet" href="./src/app.css" />
 	</head>
 	<body>
 		<div id="root"></div>
+		<div id="no-start" class="no-start" role="alert" hidden>
+			<p>
+				spareline did not start. It may have been updated since you opened the
+				page.
+			</p>
+			<p><a href="">Reload</a></p>
+		</div>
 		<script type="module" src="./src/main.tsx"></script>
+		<!-- The browser has run the module, or given it up, before this event. -->
+		<script>
+			addEventListener("load", function () {
+				if ("started" in document.documentElement.dataset) return;
+				document.getElementById("no-start").hidden = false;
+			});
+		</script>
 	</body>
 </html>
