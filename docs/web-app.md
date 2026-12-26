@@ -12,12 +12,14 @@ there. Open it at the address you reach spareline on, sign in with an account fr
 | **Numbers** | Every phone number, with its note, the phone and SIM slot it's in, and its service and signal. | Search by any part of a number however it's written, its note, or its phone. Edit a note, such as where you gave the number out: **Enter** saves it, and **Shift+Enter** starts a new line. |
 | **A number** | One number's texts, newest first, with where its SIM sits and whether spareline read the number from the SIM or a person typed it. | Read its inbox. Enter the number if the SIM doesn't report one, or correct it if the SIM reports a wrong one, and edit its note. |
 | **Messages** | Every text to every number, newest first, each with the number it went to and that number's note. | Search texts, senders, numbers and notes. |
-| **Screens** | The phones that are online. | Open a phone to watch its screen live and control it with taps, swipes, scrolling and your keyboard. Every key you press there goes to the phone, **Tab** and **Escape** too. Press **Ctrl+M** to leave the screen. Video needs HTTPS or `localhost`. |
+| **Screens** | The phones that are online. | Open a phone to watch its screen live and control it with taps, swipes, scrolling and your keyboard. While the screen has focus, letters, digits, signs, **Enter**, **Backspace**, **Delete**, **Tab**, **Escape**, the arrows, **Home**, **End**, **Page up** and **Page down** go to the phone, and so does what you paste. **Ctrl+M** leaves the screen. Video needs HTTPS or `localhost`. |
 | **Settings** | Your account and its API keys. On a phone, it's under **Menu**. | Change your password. Make a read-only or a full API key for a script, and revoke one. |
 
 On a desktop, **Ctrl+B** folds the sidebar to its icons. The button at the bottom of the sidebar
 switches between dark, light and your system's theme. On a phone, the theme and **Sign out** are
 under **Menu**. If spareline can't reach the adb server, every page says so at the top.
+
+A time such as "2 h ago" shows the exact date and time when you point at it, tab to it or tap it.
 
 The web app needs Chrome 123, Firefox 120 or Safari 17.5, or newer.
 
