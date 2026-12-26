@@ -583,6 +583,19 @@
 	outline-offset: 2px;
 }
 
+/* A finger needs more than a line of text. */
+@media (pointer: coarse) {
+	.when {
+		position: relative;
+	}
+
+	.when::before {
+		position: absolute;
+		inset: -12px -4px;
+		content: "";
+	}
+}
+
 .when-tip {
 	position: fixed;
 	z-index: var(--pg-z-popup);
