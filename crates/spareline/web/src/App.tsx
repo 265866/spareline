@@ -1,13 +1,16 @@
 import { Smartphone } from "lucide-react";
 import {
 	Button,
+	confirm,
 	EmptyState,
 	ErrorBoundary,
 	ErrorState,
+	hasUnsaved,
 	Page,
 	SignInScreen,
 	Spinner,
 	toast,
+	useUnsavedGuard,
 } from "pergola";
 import { lazy, type ReactNode, Suspense } from "react";
 import {
@@ -17,6 +20,7 @@ import {
 	useResource,
 } from "./api";
 import { BRAND, Shell } from "./components/Shell";
+import { useHasEdits } from "./drafts";
 import { LoginPage } from "./pages/Login";
 import { MessagesPage } from "./pages/Messages";
 import { NumberPage, NumbersPage } from "./pages/Numbers";
@@ -78,6 +82,29 @@ function decoded(part: string): string {
 	}
 }
 
+async function leave(signOut: () => Promise<void>): Promise<void> {
+	if (
+		hasUnsaved("close") &&
+		!(await confirm({
+			title: "Sign out and lose what you typed?",
+			body: "A note or a number is not saved yet.",
+			action: "Sign out",
+			tone: "danger",
+		}))
+	)
+		return;
+	try {
+		await signOut();
+	} catch (reason) {
+		toast({
+			tone: "danger",
+			about: "sign-out",
+			title: "You are still signed in",
+			detail: errorText(reason),
+		});
+	}
+}
+
 function SignedIn({
 	name,
 	onSignOut,
@@ -90,6 +117,8 @@ function SignedIn({
 	const search = url.searchParams.get("q");
 	const { connected, recent } = useDeviceEvents();
 	const status = useResource<StatusView>("/status", shapes.status);
+	// Drafts outlast a change of page, and not the tab.
+	useUnsavedGuard(useHasEdits(), { what: "a half-typed edit", when: "close" });
 	const number = /^\/numbers\/([^/]+)$/.exec(path)?.[1];
 	const screen = /^\/screens\/([^/]+)$/.exec(path)?.[1];
 
@@ -121,16 +150,7 @@ function SignedIn({
 			path={path}
 			adb={status.data?.adb}
 			connected={connected}
-			onSignOut={() =>
-				void onSignOut().catch((reason: unknown) =>
-					toast({
-						tone: "danger",
-						about: "sign-out",
-						title: "You are still signed in",
-						detail: errorText(reason),
-					}),
-				)
-			}
+			onSignOut={() => void leave(onSignOut)}
 		>
 			<StatusContext value={status}>
 				<ErrorBoundary resetKey={path} fallback={() => <Broken />}>

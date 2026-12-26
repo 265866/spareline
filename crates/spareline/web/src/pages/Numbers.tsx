@@ -188,7 +188,7 @@ export function NumbersPage({ search }: { search: string | null }) {
 							rowKey={(number) => String(number.id)}
 							loading={!shown}
 							stale={error !== null}
-							cardsBelow={720}
+							cardsBelow={960}
 						/>
 					</Section>
 				)

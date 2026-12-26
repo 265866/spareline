@@ -507,6 +507,10 @@
 	gap: var(--pg-space-2);
 }
 
+.screen-help > span {
+	display: block;
+}
+
 .screen-help {
 	align-self: center;
 	margin: 0;
