@@ -1,21 +1,14 @@
-/* The order of the layers. Tailwind's utilities win over Pergola, and its
-   reset does not. */
 @import "pergola/layers.css";
-@import "tailwindcss";
 @import "pergola/styles.css";
 @import "pergola/fonts.css";
 
-/* dark: follows the theme Pergola shows, not the system's. */
-@custom-variant dark (&:where([data-pg-mode="dark"] *));
-
-@theme {
-	--font-sans: var(--pg-font);
-	--font-mono: var(--pg-font-mono);
-}
-
+/* The UI uses Pergola's base theme as it is. What follows is for what only
+   this UI shows, in Pergola's colors and sizes. */
 @layer base {
-	* {
-		@apply border-zinc-200 dark:border-zinc-800;
+	*,
+	::before,
+	::after {
+		box-sizing: border-box;
 	}
 }
 

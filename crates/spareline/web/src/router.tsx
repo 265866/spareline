@@ -1,5 +1,5 @@
 import type { LinkProps } from "pergola";
-import { type MouseEvent, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 // A tiny pathname router: the server answers every non-API path with the SPA.
 const listeners = new Set<() => void>();
@@ -38,24 +38,6 @@ export function setQuery(name: string, value: string | null): void {
 	else url.searchParams.set(name, value);
 	history.replaceState(null, "", url);
 	changed();
-}
-
-export function linkProps(path: string) {
-	return {
-		href: path,
-		onClick: (event: MouseEvent) => {
-			if (
-				event.metaKey ||
-				event.ctrlKey ||
-				event.shiftKey ||
-				event.altKey ||
-				event.button !== 0
-			)
-				return;
-			event.preventDefault();
-			navigate(path);
-		},
-	};
 }
 
 // The link that every part of Pergola draws, and the pages use for their own.

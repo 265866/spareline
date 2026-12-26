@@ -13,16 +13,10 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import type { BunPlugin } from "bun";
-import tailwind from "bun-plugin-tailwind";
 
 const root = join(import.meta.dir, "..");
 const outdir = join(root, "dist");
 const assets = join(outdir, "assets");
-
-// Tailwind looks for class names in the files under the working directory,
-// so a build started elsewhere, such as the repository root, would pick up
-// words from the Rust sources.
-process.chdir(root);
 
 const hashOf = (content: string | Uint8Array) => Bun.hash(content).toString(36);
 
@@ -68,7 +62,7 @@ async function buildStyles(temp: string): Promise<string> {
 		entrypoints: [join(root, "src/app.css")],
 		outdir: temp,
 		target: "bun",
-		plugins: [tailwind, pergola(temp)],
+		plugins: [pergola(temp)],
 	});
 	if (!sheet) throw new Error("the stylesheet did not build");
 	const css = readFileSync(sheet.path, "utf8");

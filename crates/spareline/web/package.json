@@ -4,7 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "bun scripts/build.ts",
-        "check": "tsc --noEmit && pergola-theme-check src/app.css && biome check --css-parse-tailwind-directives=true src scripts && bun test"
+        "check": "tsc --noEmit && pergola-theme-check src/app.css && biome check src scripts && bun test"
     },
     "devDependencies": {
         "@biomejs/biome": "2.5.15",
@@ -14,12 +14,10 @@
         "@yume-chan/scrcpy": "2.3.0",
         "@yume-chan/scrcpy-decoder-webcodecs": "2.5.3",
         "@yume-chan/stream-extra": "2.6.1",
-        "bun-plugin-tailwind": "0.1.2",
         "lucide-react": "1.61.0",
         "pergola": "github:265866/pergola#v0.1.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
-        "tailwindcss": "4.1.14",
         "typescript": "7.0.2"
     }
 }
