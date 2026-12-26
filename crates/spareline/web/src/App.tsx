@@ -71,24 +71,9 @@ function SignedIn({
 
 	let page: ReactNode;
 	if (path === "/" || path === "/phones") page = <PhonesPage recent={recent} />;
-	else if (number)
-		page = (
-			<Page title="Number">
-				<NumberPage key={number} id={decoded(number)} />
-			</Page>
-		);
-	else if (path === "/numbers")
-		page = (
-			<Page title="Numbers">
-				<NumbersPage search={search} />
-			</Page>
-		);
-	else if (path === "/messages")
-		page = (
-			<Page title="All messages">
-				<MessagesPage search={search} />
-			</Page>
-		);
+	else if (number) page = <NumberPage key={number} id={decoded(number)} />;
+	else if (path === "/numbers") page = <NumbersPage search={search} />;
+	else if (path === "/messages") page = <MessagesPage search={search} />;
 	else if (screen)
 		page = (
 			<Page title="Screen">

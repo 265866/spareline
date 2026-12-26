@@ -1,360 +1,370 @@
-import { ArrowLeft, Hash, MessageSquare, Search } from "lucide-react";
-import { useNow } from "pergola";
-import { useMemo, useState } from "react";
-import { ApiError, type NumberView, send, useResource } from "../api";
-import { MessageList } from "../components/messages";
-import { Badge, Empty, NoteEditor, SignalBars } from "../components/ui";
-import { ago, formatNumber, SERVICE_LABEL } from "../format";
+import { Hash, MessageSquare, Search } from "lucide-react";
+import {
+	Button,
+	Card,
+	CodeText,
+	DataTable,
+	EmptyState,
+	ErrorState,
+	FilterBar,
+	FormField,
+	Page,
+	RelativeTime,
+	SearchField,
+	Section,
+	Skeleton,
+	type TableColumn,
+	TextField,
+} from "pergola";
+import { useEffect, useMemo } from "react";
+import { type NumberView, useResource } from "../api";
+import { NoteEditor, noteKey } from "../components/note";
+import { Service } from "../components/status";
+import { TextList } from "../components/texts";
+import {
+	closeDraft,
+	closeUntouched,
+	openDraft,
+	saveDraft,
+	typeDraft,
+	useDraft,
+	useDrafts,
+} from "../drafts";
+import { formatNumber } from "../format";
 import { useMessages } from "../messages";
-import { linkProps, setQuery } from "../router";
+import { NUMBERS, numberPath, saveNumber, showsNumber } from "../numbers";
+import { AppLink, setQuery } from "../router";
 import { visibleNumbers } from "../search";
 import * as shapes from "../shapes";
+import { runTask, useTask } from "../tasks";
 
 function Where({ number }: { number: NumberView }) {
-	if (!number.phone)
-		return <span className="text-zinc-400">No SIM linked</span>;
+	if (!number.phone) return <span className="muted">No SIM linked</span>;
 	const phone = `${number.phone.model ?? "Phone"} · SIM ${number.phone.slot + 1}`;
-	const serial = (
-		<span className="block font-mono text-xs text-zinc-500 dark:text-zinc-400">
-			{number.phone.serial}
+	return (
+		<span className="where">
+			{number.phone.removedAt ? (
+				<span className="warned">
+					SIM removed <RelativeTime at={number.phone.removedAt} /> (was in{" "}
+					{phone})
+				</span>
+			) : (
+				<span>{phone}</span>
+			)}
+			<CodeText muted>{number.phone.serial}</CodeText>
 		</span>
 	);
-	if (number.phone.removedAt)
-		return (
-			<span className="text-amber-700 dark:text-amber-400">
-				SIM removed {ago(number.phone.removedAt)} (was in {phone}){serial}
+}
+
+const COLUMNS: TableColumn<NumberView>[] = [
+	{
+		id: "number",
+		header: "Number",
+		width: "160px",
+		cell: (number) => (
+			<AppLink className="number" href={`/numbers/${number.id}`}>
+				{number.e164 ? formatNumber(number.e164) : "Not detected"}
+			</AppLink>
+		),
+		card: { line: 1 },
+	},
+	{
+		id: "e164",
+		header: "E.164",
+		width: "130px",
+		wrap: true,
+		cell: (number) => (
+			<span className="where">
+				{number.e164 && <CodeText muted>{number.e164}</CodeText>}
+				{number.source === "manual" && (
+					<span className="muted">(set by hand)</span>
+				)}
 			</span>
-		);
-	return (
-		<span>
-			{phone}
-			{serial}
-		</span>
-	);
+		),
+		card: { line: 2, side: "full" },
+	},
+	{
+		id: "note",
+		header: "Note",
+		width: "2fr",
+		wrap: true,
+		cell: (number) => <NoteEditor number={number} />,
+		card: { line: 3, side: "full" },
+	},
+	{
+		id: "where",
+		header: "Where",
+		width: "1.2fr",
+		wrap: true,
+		cell: (number) => <Where number={number} />,
+		card: { line: 4, side: "full" },
+	},
+	{
+		id: "service",
+		header: "Service",
+		width: "150px",
+		cell: (number) => <Service number={number} />,
+		card: { line: 1, side: "end" },
+	},
+];
+
+function countOf(shown: number, all: number): string {
+	return shown === all
+		? `${all} number${all === 1 ? "" : "s"}`
+		: `${shown} of ${all} numbers`;
 }
 
-function Service({ number }: { number: NumberView }) {
-	if (number.phoneStatus === null) return null;
-	if (number.phoneStatus !== "online")
-		return <Badge tone="bad">Phone offline</Badge>;
-	if (!number.radio) return <Badge>Unknown</Badge>;
-	return (
-		<span className="inline-flex items-center gap-2">
-			<Badge tone={number.radio.voice === "in_service" ? "good" : "warn"}>
-				{SERVICE_LABEL[number.radio.voice] ?? number.radio.voice}
-			</Badge>
-			<SignalBars level={number.radio.signalLevel} />
-		</span>
-	);
-}
-
-// Every number is rendered as page text (no paging), so the browser's
-// find-in-page searches all of them; the search box narrows the rows.
+// Every number is page text (no paging), so the browser's find-in-page
+// searches all of them; the search box narrows the rows.
 export function NumbersPage({ search }: { search: string | null }) {
-	const numbers = useResource<{ numbers: NumberView[] }>(
-		"/numbers",
+	const { data, error, reload } = useResource<{ numbers: NumberView[] }>(
+		NUMBERS,
 		shapes.numbers,
 	);
-	const list = numbers.data?.numbers;
+	const list = data?.numbers;
 	const query = search ?? "";
-	const [editing, setEditing] = useState<ReadonlySet<number>>(new Set());
+	const drafts = useDrafts();
 	const shown = useMemo(
-		() => list && visibleNumbers(list, query, editing),
-		[list, query, editing],
+		() =>
+			list &&
+			visibleNumbers(
+				list,
+				query,
+				new Set(
+					list.map(({ id }) => id).filter((id) => drafts.has(noteKey(id))),
+				),
+			),
+		[list, query, drafts],
 	);
-	const trackEditing = (id: number, open: boolean) =>
-		setEditing((current) => {
-			const next = new Set(current);
-			if (open) next.add(id);
-			else next.delete(id);
-			return next;
-		});
-	const saveNote = async (id: number, note: string) => {
-		await send(`/numbers/${id}`, shapes.numberView, {
-			method: "PATCH",
-			body: { note },
-		});
-		numbers.reload();
-	};
+	useEffect(() => closeUntouched, []);
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-wrap items-end justify-between gap-3">
-				<div>
-					<h1 className="text-xl font-semibold">Numbers</h1>
-					<p className="text-sm text-zinc-500 dark:text-zinc-400">
-						{!list || !shown
-							? "Loading…"
-							: shown.length === list.length
-								? `${list.length} number${list.length === 1 ? "" : "s"}`
-								: `${shown.length} of ${list.length} numbers`}
-					</p>
-				</div>
-				<label className="flex items-center gap-1.5 rounded-md border bg-white px-2 py-1.5 text-sm focus-within:border-sky-500 dark:bg-zinc-900">
-					<Search size={14} className="text-zinc-400" />
-					<input
-						type="search"
-						value={query}
-						onChange={(event) => setQuery("q", event.target.value || null)}
+		<Page title="Numbers">
+			<FilterBar
+				label="Filter numbers"
+				search={
+					<SearchField
+						label="Search numbers"
 						placeholder="Number in any format, note, or phone"
-						title="Matches any part of a number however it is written, such as (512) 555 or +1512, its note, or its phone and SIM slot"
-						aria-label="Search numbers"
-						className="w-80 bg-transparent outline-none"
+						value={query}
+						onChange={(value) => setQuery("q", value || null)}
 					/>
-				</label>
-			</div>
-			{numbers.error && (
-				<Badge tone="bad">Could not load numbers: {numbers.error}</Badge>
+				}
+				result={
+					list && shown
+						? countOf(shown.length, list.length)
+						: error
+							? ""
+							: "Loading…"
+				}
+			/>
+			{error && (
+				<ErrorState
+					look="line"
+					title="Could not load numbers"
+					error={error}
+					onRetry={reload}
+				/>
 			)}
-			{list?.length === 0 && (
-				<Empty icon={<Hash size={32} />} title="No numbers yet">
+			{list?.length === 0 ? (
+				<EmptyState icon={<Hash size={32} />} title="No numbers yet">
 					A number appears when a phone with a SIM comes online.
-				</Empty>
+				</EmptyState>
+			) : list && shown?.length === 0 ? (
+				<EmptyState
+					kind="no-match"
+					icon={<Search size={32} />}
+					title="No numbers match"
+				>
+					Search by any part of a number in any format, such as (512) 555 or
+					+1512, its note, or its phone and SIM slot.
+				</EmptyState>
+			) : (
+				(shown || !error) && (
+					<Section aria-label="Numbers">
+						<DataTable
+							label="Numbers"
+							columns={COLUMNS}
+							rows={shown ?? []}
+							rowKey={(number) => String(number.id)}
+							loading={!shown}
+							stale={error !== null}
+							cardsBelow={720}
+						/>
+					</Section>
+				)
 			)}
-			{list && list.length > 0 && shown?.length === 0 && (
-				<Empty icon={<Search size={32} />} title="No numbers match">
-					Search by any part of a number in any format, its note, or its phone.
-				</Empty>
-			)}
-			{shown && shown.length > 0 && (
-				<div className="overflow-x-auto rounded-xl border bg-white shadow-sm dark:bg-zinc-900">
-					<table className="w-full text-left text-sm">
-						<thead className="border-b text-xs text-zinc-500 uppercase dark:text-zinc-400">
-							<tr>
-								<th className="px-4 py-2 font-medium">Number</th>
-								<th className="px-4 py-2 font-medium">Note</th>
-								<th className="px-4 py-2 font-medium">Where</th>
-								<th className="px-4 py-2 font-medium">Service</th>
-							</tr>
-						</thead>
-						<tbody className="divide-y">
-							{shown.map((number) => (
-								<tr
-									key={number.id}
-									className="align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
-								>
-									<td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
-										<a
-											{...linkProps(`/numbers/${number.id}`)}
-											className="font-medium hover:underline"
-										>
-											{number.e164 ? formatNumber(number.e164) : "Not detected"}
-										</a>
-										{number.source === "manual" && (
-											<span className="ml-1 text-xs text-zinc-500">
-												(set by hand)
-											</span>
-										)}
-										{number.e164 && (
-											<span className="block font-mono text-xs text-zinc-500 dark:text-zinc-400">
-												{number.e164}
-											</span>
-										)}
-									</td>
-									<td className="max-w-xs min-w-48 px-4 py-2.5 text-zinc-700 dark:text-zinc-200">
-										<NoteEditor
-											value={number.note}
-											onSave={(note) => saveNote(number.id, note)}
-											onEditingChange={(open) => trackEditing(number.id, open)}
-										/>
-									</td>
-									<td className="px-4 py-2.5 whitespace-nowrap">
-										<Where number={number} />
-									</td>
-									<td className="px-4 py-2.5 whitespace-nowrap">
-										<Service number={number} />
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			)}
-		</div>
+		</Page>
 	);
 }
 
 export function NumberPage({ id }: { id: string }) {
-	const number = useResource<NumberView>(
-		`/numbers/${encodeURIComponent(id)}`,
+	const { data, error, errorStatus, reload } = useResource<NumberView>(
+		numberPath(id),
 		shapes.numberView,
 	);
-	const save = async (patch: { note?: string; e164?: string | null }) => {
-		await send(`/numbers/${encodeURIComponent(id)}`, shapes.numberView, {
-			method: "PATCH",
-			body: patch,
-		});
-		number.reload();
-	};
-	const value = number.data;
+	useEffect(() => closeUntouched, []);
+	const name = data?.e164 ? formatNumber(data.e164) : "Number not detected";
 	return (
-		<div className="flex flex-col gap-4">
-			<a
-				{...linkProps("/numbers")}
-				className="inline-flex w-fit items-center gap-1 text-sm text-zinc-500 hover:underline"
-			>
-				<ArrowLeft size={14} /> Numbers
-			</a>
-			{number.error && <Badge tone="bad">{number.error}</Badge>}
-			{value && (
+		<Page
+			title={data ? name : "Number"}
+			crumbs={[{ label: "Numbers", href: NUMBERS }]}
+			back={{ href: NUMBERS, label: "Numbers" }}
+			status={data && <Service number={data} />}
+		>
+			{error && (
+				<ErrorState
+					look={data ? "line" : "panel"}
+					title={
+						data
+							? "Could not refresh this number"
+							: "Could not load this number"
+					}
+					error={error}
+					onRetry={errorStatus === 404 ? undefined : reload}
+				/>
+			)}
+			{!data && !error && <Skeleton lines={6} />}
+			{data && (
 				<>
-					<div className="flex flex-col gap-3 rounded-xl border bg-white p-5 shadow-sm dark:bg-zinc-900">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<h1 className="text-2xl font-semibold tabular-nums">
-								{value.e164 ? formatNumber(value.e164) : "Number not detected"}
-							</h1>
-							<Service number={value} />
-						</div>
-						<div className="text-sm text-zinc-600 dark:text-zinc-300">
-							<Where number={value} />
-							{value.sim && (
-								<span className="ml-2 font-mono text-xs text-zinc-500">
-									ICCID {value.sim.iccid}
-								</span>
+					<Card as="div">
+						<div className="number-card">
+							<Where number={data} />
+							{data.sim && (
+								<CodeText muted>{`ICCID ${data.sim.iccid}`}</CodeText>
 							)}
+							<NumberOverride number={data} />
+							<NoteEditor
+								number={data}
+								placeholder="Add a note, such as where this number is advertised"
+							/>
 						</div>
-						<NumberOverride number={value} onSave={(e164) => save({ e164 })} />
-						<NoteEditor
-							value={value.note}
-							placeholder="Add a note, such as where this number is advertised"
-							onSave={(note) => save({ note })}
-						/>
-					</div>
-					<NumberMessages id={id} />
+					</Card>
+					<NumberTexts id={id} />
 				</>
 			)}
-		</div>
+		</Page>
 	);
 }
 
 // Every text to this number, newest first, live.
-function NumberMessages({ id }: { id: string }) {
-	const { messages, loaded, error, loadOlder, fresh } = useMessages(
-		`/numbers/${encodeURIComponent(id)}/messages`,
-	);
-	const now = useNow();
+function NumberTexts({ id }: { id: string }) {
+	const texts = useMessages(`${numberPath(id)}/messages`);
 	return (
-		<section className="flex flex-col gap-3">
-			<h2 className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-				Texts{loaded ? ` (${messages.length}${loadOlder ? "+" : ""})` : ""}
-			</h2>
-			{error && <Badge tone="bad">Could not load texts: {error}</Badge>}
-			{loaded && messages.length === 0 && (
-				<Empty icon={<MessageSquare size={32} />} title="No texts yet">
-					Texts to this number appear here within seconds of reaching the phone.
-				</Empty>
-			)}
-			{messages.length > 0 && (
-				<MessageList
-					messages={messages}
-					fresh={fresh}
+		<Section
+			title="Texts"
+			frame="none"
+			count={
+				texts.loaded
+					? `${texts.messages.length}${texts.loadOlder ? "+" : ""}`
+					: undefined
+			}
+		>
+			<div className="texts">
+				<TextList
+					texts={texts}
+					label="Texts"
+					failed="Could not load texts"
 					showNumber={false}
-					now={now}
+					empty={
+						<EmptyState icon={<MessageSquare size={32} />} title="No texts yet">
+							Texts to this number appear here within seconds of reaching the
+							phone.
+						</EmptyState>
+					}
 				/>
-			)}
-			{loadOlder && (
-				<button
-					type="button"
-					onClick={loadOlder}
-					className="self-center rounded-md border px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900"
-				>
-					Show older texts
-				</button>
-			)}
-		</section>
+			</div>
+		</Section>
 	);
 }
 
 // The detected number is used unless the owner types a correction.
-function NumberOverride({
-	number,
-	onSave,
-}: {
-	number: NumberView;
-	onSave: (e164: string | null) => Promise<void>;
-}) {
-	const [editing, setEditing] = useState(false);
-	const [draft, setDraft] = useState("");
-	const [error, setError] = useState<string | null>(null);
-	const submit = async (value: string | null) => {
-		try {
-			await onSave(value);
-			setEditing(false);
-			setError(null);
-		} catch (reason) {
-			setError(reason instanceof ApiError ? reason.message : String(reason));
-		}
-	};
-	const detected = number.detectedE164
-		? formatNumber(number.detectedE164)
-		: "nothing";
+function NumberOverride({ number }: { number: NumberView }) {
+	const key = `e164:${number.id}`;
+	const draft = useDraft(key);
+	const { running, error } = useTask(key);
+	const isSeen = () => showsNumber(number.id);
+	const failed = "Could not change the number";
+	const isManual = number.source === "manual";
 	return (
-		<div className="flex flex-col gap-1 text-sm">
-			<div className="flex flex-wrap items-center gap-2 text-zinc-500 dark:text-zinc-400">
-				{number.source === "manual" ? (
+		<div className="override">
+			<div className="override-line">
+				{isManual ? (
 					<>
-						<span>
+						<span className="muted">
 							Set by hand{number.confirmedBy ? ` by ${number.confirmedBy}` : ""}
-							; the SIM reports {detected}.
+							; the SIM reports{" "}
+							{number.detectedE164
+								? formatNumber(number.detectedE164)
+								: "nothing"}
+							.
 						</span>
-						<button
-							type="button"
-							className="text-sky-600 hover:underline"
-							onClick={() => void submit(null)}
+						<Button
+							variant="link"
+							busy={running}
+							onClick={() =>
+								void runTask(key, {
+									work: () => saveNumber(number.id, { e164: null }),
+									failed,
+									isSeen,
+								})
+							}
 						>
 							Use the detected number
-						</button>
+						</Button>
 					</>
 				) : (
 					<>
-						<span>
+						<span className="muted">
 							{number.source === "detected"
 								? "Detected from the SIM."
 								: "The SIM does not report its number."}
 						</span>
-						{!editing && (
-							<button
-								type="button"
-								className="text-sky-600 hover:underline"
-								onClick={() => setEditing(true)}
-							>
+						{!draft && (
+							<Button variant="link" onClick={() => openDraft(key, "")}>
 								{number.source === "none" ? "Enter the number" : "Correct it"}
-							</button>
+							</Button>
 						)}
 					</>
 				)}
 			</div>
-			{editing && (
+			{draft && !isManual && (
 				<form
-					className="flex items-center gap-2"
+					className="form-row"
 					onSubmit={(event) => {
 						event.preventDefault();
-						void submit(draft);
+						void saveDraft(key, {
+							save: (e164) => saveNumber(number.id, { e164 }),
+							failed,
+							isSeen,
+						});
 					}}
 				>
-					<input
-						// biome-ignore lint/a11y/noAutofocus: the field opens because the user asked to edit.
-						autoFocus
-						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						placeholder="+1 512 555 0101"
-						className="w-48 rounded-md border bg-transparent px-2 py-1 outline-none focus:border-sky-500"
-					/>
-					<button
-						type="submit"
-						className="rounded-md bg-zinc-900 px-3 py-1 text-white dark:bg-zinc-100 dark:text-zinc-900"
-					>
+					<FormField label="Correct number" width="md" error={error}>
+						<TextField
+							// Not when a page with a half-typed number opens again.
+							autoFocus={draft.text === ""}
+							inputMode="tel"
+							placeholder="+1 512 555 0101"
+							value={draft.text}
+							onValueChange={(value) => typeDraft(key, value)}
+							onKeyDown={(event) => {
+								if (event.key === "Escape") closeDraft(key);
+							}}
+						/>
+					</FormField>
+					<Button type="submit" variant="primary" busy={running}>
 						Save
-					</button>
-					<button
-						type="button"
-						className="text-zinc-500"
-						onClick={() => setEditing(false)}
-					>
+					</Button>
+					<Button variant="ghost" onClick={() => closeDraft(key)}>
 						Cancel
-					</button>
+					</Button>
 				</form>
 			)}
-			{error && <span className="text-xs text-red-600">{error}</span>}
+			{error && (!draft || isManual) && (
+				<p role="alert" className="failed">
+					{error}
+				</p>
+			)}
 		</div>
 	);
 }
