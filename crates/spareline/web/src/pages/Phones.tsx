@@ -10,14 +10,15 @@ import {
 	Thermometer,
 	Usb,
 } from "lucide-react";
-import { type PhoneView, useResource } from "../api";
+import { List, ListRow, RelativeTime, Section } from "pergola";
+import { type DeviceEventView, type PhoneView, useResource } from "../api";
 import { MonitorAlerts, PhoneMonitor } from "../components/monitor";
 import { Badge, Empty, SignalBars, StatusBadge } from "../components/ui";
-import { ago, formatNumber, SERVICE_LABEL } from "../format";
+import { ago, EVENT_LABEL, formatNumber, SERVICE_LABEL } from "../format";
 import { linkProps } from "../router";
 import * as shapes from "../shapes";
 
-export function PhonesPage() {
+export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const list = phones.data?.phones;
 	const online = list?.filter((phone) => phone.status === "online").length ?? 0;
@@ -44,6 +45,20 @@ export function PhonesPage() {
 					<PhoneCard key={phone.serial} phone={phone} />
 				))}
 			</div>
+			{recent.length > 0 && (
+				<Section title="Recent activity">
+					<List>
+						{recent.slice(0, 8).map((event) => (
+							<ListRow
+								key={event.id}
+								title={EVENT_LABEL[event.kind] ?? event.kind}
+								tags={event.serial}
+								end={<RelativeTime at={event.at} />}
+							/>
+						))}
+					</List>
+				</Section>
+			)}
 		</div>
 	);
 }

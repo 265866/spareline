@@ -26,3 +26,54 @@
 .no-start a {
 	color: var(--pg-accent);
 }
+
+.starting {
+	display: grid;
+	place-items: center;
+	min-height: 100dvh;
+}
+
+/* ---------- The frame ---------- */
+
+.sidebar-status {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-1);
+	padding: 0 var(--pg-space-2) var(--pg-space-3);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-meta);
+}
+
+.folded-status {
+	display: grid;
+	justify-items: center;
+	gap: var(--pg-space-2);
+	padding-bottom: var(--pg-space-3);
+}
+
+.folded-status > span {
+	padding: var(--pg-space-1);
+}
+
+.adb-banner {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--pg-space-3);
+	padding: var(--pg-space-2) var(--pg-gutter);
+	border-bottom: 1px solid var(--pg-danger-border);
+	background: var(--pg-danger-soft);
+	color: var(--pg-danger-text);
+	font-size: var(--pg-fs-body);
+	overflow-wrap: anywhere;
+}
+
+.account {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--pg-space-1);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-meta);
+	overflow-wrap: anywhere;
+}
