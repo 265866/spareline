@@ -1,8 +1,9 @@
-import { Copy, KeyRound, Trash2 } from "lucide-react";
+import { KeyRound, Trash2 } from "lucide-react";
 import {
 	Button,
 	Callout,
 	CodeText,
+	CopyButton,
 	confirm,
 	ErrorState,
 	FormField,
@@ -117,13 +118,7 @@ export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
 						announce="soon"
 						title={`Key "${newKey.name}" created. Copy it now: it is not shown again.`}
 						action={
-							<Button
-								size="sm"
-								icon={<Copy size={14} />}
-								onClick={() => void navigator.clipboard.writeText(newKey.key)}
-							>
-								Copy the key
-							</Button>
+							<CopyButton value={newKey.key} label="Copy the key" showLabel />
 						}
 					>
 						<CodeText selectAll>{newKey.key}</CodeText>
