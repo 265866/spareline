@@ -15,6 +15,7 @@ import {
 	type NavItem,
 	type PhoneNavItem,
 	RelativeTime,
+	RouteFocus,
 	StatusDot,
 	StatusLabel,
 	ToastHost,
@@ -148,6 +149,8 @@ export function Shell({
 			}
 			overlays={
 				<>
+					{/* Where the page scrolls to is the router's. */}
+					<RouteFocus path={path} scroll={false} />
 					<ToastHost />
 					<ConfirmHost />
 				</>
