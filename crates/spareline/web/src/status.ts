@@ -6,6 +6,7 @@ import type { Resource, StatusView } from "./api";
 export const StatusContext = createContext<Resource<StatusView>>({
 	data: undefined,
 	error: null,
+	errorStatus: null,
 	reload: () => {},
 });
 

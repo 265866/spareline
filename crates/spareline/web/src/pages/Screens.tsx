@@ -20,6 +20,7 @@ import { Badge, Empty, StatusBadge } from "../components/ui";
 import { formatNumber } from "../format";
 import { linkProps } from "../router";
 import { ScreenStream, type StreamState } from "../screen-stream";
+import * as shapes from "../shapes";
 
 // Android key codes for the navigation buttons and the keys that are not
 // typed as text.
@@ -113,7 +114,7 @@ function StreamBadge({
 
 // Every phone as a static tile. Nothing streams until a tile is opened.
 export function ScreensPage() {
-	const phones = useResource<{ phones: PhoneView[] }>("/phones");
+	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const list = phones.data?.phones;
 	const online = list?.filter((phone) => phone.status === "online") ?? [];
 	const others = list?.filter((phone) => phone.status !== "online") ?? [];
@@ -191,7 +192,7 @@ function ScreenTile({ phone }: { phone: PhoneView }) {
 }
 
 export function ScreenFocusPage({ serial }: { serial: string }) {
-	const phones = useResource<{ phones: PhoneView[] }>("/phones");
+	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const phone = phones.data?.phones.find((p) => p.serial === serial);
 	const { canvas, stream, state } = useStream(serial);
 	const surface = useRef<HTMLDivElement>(null);

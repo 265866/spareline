@@ -15,9 +15,10 @@ import { MonitorAlerts, PhoneMonitor } from "../components/monitor";
 import { Badge, Empty, SignalBars, StatusBadge } from "../components/ui";
 import { ago, formatNumber, SERVICE_LABEL } from "../format";
 import { linkProps } from "../router";
+import * as shapes from "../shapes";
 
 export function PhonesPage() {
-	const phones = useResource<{ phones: PhoneView[] }>("/phones");
+	const phones = useResource<{ phones: PhoneView[] }>("/phones", shapes.phones);
 	const list = phones.data?.phones;
 	const online = list?.filter((phone) => phone.status === "online").length ?? 0;
 	return (

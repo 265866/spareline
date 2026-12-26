@@ -1,11 +1,16 @@
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { type ApiKeyView, api, useResource } from "../api";
+import { type ApiKeyView, send, useResource } from "../api";
 import { ago } from "../format";
+import * as shapes from "../shapes";
 
 // Creating, listing, and revoking API keys. A new key is shown once.
 export function ApiKeys() {
-	const keys = useResource<{ keys: ApiKeyView[] }>("/api-keys", 60_000);
+	const keys = useResource<{ keys: ApiKeyView[] }>(
+		"/api-keys",
+		shapes.apiKeys,
+		60_000,
+	);
 	const [name, setName] = useState("");
 	const [scope, setScope] = useState<"read" | "full">("read");
 	const [created, setCreated] = useState<{ key: string; name: string } | null>(
@@ -19,10 +24,10 @@ export function ApiKeys() {
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await api<{ key: string; apiKey: ApiKeyView }>(
-				"/api-keys",
-				{ method: "POST", body: { name, scope } },
-			);
+			const result = await send("/api-keys", shapes.newApiKey, {
+				method: "POST",
+				body: { name, scope },
+			});
 			setCreated({ key: result.key, name: result.apiKey.name });
 			setName("");
 			keys.reload();
@@ -41,7 +46,9 @@ export function ApiKeys() {
 		)
 			return;
 		try {
-			await api(`/api-keys/${key.id}`, { method: "DELETE" });
+			await send(`/api-keys/${key.id}`, shapes.revokedApiKey, {
+				method: "DELETE",
+			});
 			keys.reload();
 		} catch (reason) {
 			setError(reason instanceof Error ? reason.message : String(reason));

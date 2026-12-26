@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { api } from "../api";
+import { send } from "../api";
 import { ApiKeys } from "../components/keys";
+import { done } from "../shapes";
 
 export function SettingsPage({ name }: { name: string }) {
 	return (
@@ -25,7 +26,7 @@ function PasswordForm({ name }: { name: string }) {
 		setBusy(true);
 		setResult(null);
 		try {
-			await api("/auth/password", {
+			await send("/auth/password", done, {
 				method: "POST",
 				body: { current, next },
 			});

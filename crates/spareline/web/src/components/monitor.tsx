@@ -6,7 +6,7 @@ import {
 	Wand2,
 } from "lucide-react";
 import { useState } from "react";
-import { api } from "../api";
+import { send } from "../api";
 import { ago } from "../format";
 import {
 	alertText,
@@ -15,6 +15,7 @@ import {
 	provisionNote,
 	safetyStatus,
 } from "../phone-status";
+import { checkReport, provisionReport } from "../shapes";
 import { useStatus } from "../status";
 
 const SEVERITY_COLOR = {
@@ -81,10 +82,15 @@ function useAction(serial: string, reload: () => void) {
 		setError(null);
 		try {
 			// A JSON body makes the request one a cross-site form cannot send.
-			await api(`/phones/${encodeURIComponent(serial)}/${action}`, {
-				method: "POST",
-				body: {},
-			});
+			const path = `/phones/${encodeURIComponent(serial)}/${action}`;
+			await send<unknown>(
+				path,
+				action === "check" ? checkReport : provisionReport,
+				{
+					method: "POST",
+					body: {},
+				},
+			);
 		} catch (reason) {
 			setError(reason instanceof Error ? reason.message : String(reason));
 		} finally {

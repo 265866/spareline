@@ -1,14 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-	ApiKeyView,
-	AttachmentView,
-	DeviceEventView,
-	MessagePageView,
-	MessageView,
-	NumberView,
-	PhoneView,
-	StatusView,
-} from "./api-types";
+import { createPollCache, usePoll } from "pergola";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DeviceEventView } from "./api-types";
+import { BadAnswer, type Shape } from "./shape";
+import { deviceEvent } from "./shapes";
 
 export type {
 	ApiKeyView,
@@ -19,11 +13,13 @@ export type {
 	NumberView,
 	PhoneView,
 	StatusView,
-};
+} from "./api-types";
 
 // Window events re-dispatched from the one EventSource (useDeviceEvents).
 export const MESSAGE_EVENT = "message-event";
 export const STREAM_OPEN_EVENT = "stream-open";
+// Something changed on the server, so every read on screen is out of date.
+const CHANGED_EVENT = "device-event";
 // A request was refused for want of a session (see useSession).
 export const SIGNED_OUT_EVENT = "signed-out";
 
@@ -36,16 +32,41 @@ export class ApiError extends Error {
 	}
 }
 
+export const errorText = (reason: unknown): string =>
+	reason instanceof Error ? reason.message : String(reason);
+
+type Init = { method?: string; body?: unknown; signal?: AbortSignal };
+
+export async function request(
+	path: string,
+	{ method = "GET", body, signal }: Init = {},
+): Promise<Response> {
+	try {
+		return await fetch(`/api/v1${path}`, {
+			method,
+			signal,
+			headers: body === undefined ? {} : { "content-type": "application/json" },
+			body: body === undefined ? undefined : JSON.stringify(body),
+		});
+	} catch (reason) {
+		if (signal?.aborted) throw reason;
+		throw new ApiError(0, "The server cannot be reached.");
+	}
+}
+
+export function readJson(response: Response): Promise<unknown> {
+	return response.json().catch(() => {
+		throw new BadAnswer("The server sent an answer this page cannot read.");
+	});
+}
+
+// What the server answers, once it holds what the page needs.
 export async function api<T>(
 	path: string,
-	init: { method?: string; body?: unknown } = {},
+	shape: Shape<T>,
+	init: Init = {},
 ): Promise<T> {
-	const response = await fetch(`/api/v1${path}`, {
-		method: init.method ?? "GET",
-		headers:
-			init.body === undefined ? {} : { "content-type": "application/json" },
-		body: init.body === undefined ? undefined : JSON.stringify(init.body),
-	});
+	const response = await request(path, init);
 	if (!response.ok) {
 		if (response.status === 401 && path !== "/auth/login")
 			window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
@@ -58,55 +79,132 @@ export async function api<T>(
 		}
 		throw new ApiError(response.status, message || response.statusText);
 	}
-	return response.status === 204
-		? (undefined as T)
-		: ((await response.json()) as T);
+	return shape(await readJson(response), "");
 }
+
+// Asks for a change. An answer that does not confirm it is a failure that
+// may still have changed something, so the page says that and reads again.
+export async function send<T>(
+	path: string,
+	shape: Shape<T>,
+	init: Init & { method: string },
+): Promise<T> {
+	try {
+		return await api(path, shape, init);
+	} catch (reason) {
+		if (!(reason instanceof BadAnswer)) throw reason;
+		readAgain();
+		throw new Error(
+			"The server's answer does not say whether it worked. It may have changed something.",
+		);
+	}
+}
+
+// Every answer read so far, by its path. In memory only.
+export const cache = createPollCache();
 
 export type Resource<T> = {
 	data: T | undefined;
 	error: string | null;
+	// The status of the failed answer: 404, or 0 for a server out of reach.
+	errorStatus: number | null;
 	reload: () => void;
 };
 
-// Fetches `path`, refetches every `intervalMs`, and whenever a device event
-// or a text arrives (see useDeviceEvents).
-export function useResource<T>(path: string, intervalMs = 15_000): Resource<T> {
-	const [data, setData] = useState<T>();
-	const [error, setError] = useState<string | null>(null);
-	const loadNow = useRef(() => {});
-	const reload = useCallback(() => loadNow.current(), []);
-	useEffect(() => {
-		let cancelled = false;
-		const load = () =>
-			api<T>(path)
-				.then((value) => {
-					if (cancelled) return;
-					setData(value);
-					setError(null);
-				})
-				.catch((reason: unknown) => {
-					if (!cancelled)
-						setError(String(reason instanceof Error ? reason.message : reason));
-				});
-		loadNow.current = () => void load();
-		void load();
-		const timer = setInterval(load, intervalMs);
-		const onEvent = () => void load();
-		window.addEventListener("device-event", onEvent);
+// What a hidden tab was told and did not read.
+let missed = false;
+
+// Has every read on screen start anew. In a hidden tab, once it shows.
+export function readAgain(): void {
+	if (document.hidden) missed = true;
+	else window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
+export function watchVisibility(): () => void {
+	const onChange = () => {
+		if (document.hidden || !missed) return;
+		missed = false;
+		window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: "shown" }));
+	};
+	document.addEventListener("visibilitychange", onChange);
+	return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+// A poll reads by itself when its tab shows again, unless it read this
+// recently.
+const RECENT_MS = 10_000;
+
+type Shown = { data: unknown; set: (data: unknown) => void };
+const onScreen = new Map<string, Shown>();
+
+// Puts what a write answered into a read, by its path, so no older answer
+// replaces it. A read that is not on screen starts anew when it next is.
+export function confirmed<T>(path: string, change: (data: T) => T): void {
+	const shown = onScreen.get(path);
+	if (shown?.data === undefined) {
+		void cache.invalidate(path).catch(() => {});
+		return;
+	}
+	shown.data = change(shown.data as T);
+	shown.set(shown.data);
+}
+
+// Fetches `path`, refetches `every` so many milliseconds while the tab
+// shows, and whenever a device event or a text arrives (see useDeviceEvents).
+export function useResource<T>(
+	path: string,
+	shape: Shape<T>,
+	every = 15_000,
+): Resource<T> {
+	const poll = usePoll<T>({
+		key: path,
+		read: ({ signal }) => api(path, shape, { signal }),
+		every,
+		cache,
+	});
+	const { data, set, reload } = poll;
+	const checkedAt = useRef(poll.checkedAt);
+	useLayoutEffect(() => {
+		checkedAt.current = poll.checkedAt;
+	}, [poll.checkedAt]);
+	useLayoutEffect(() => {
+		const shown: Shown = { data, set: set as Shown["set"] };
+		onScreen.set(path, shown);
 		return () => {
-			cancelled = true;
-			clearInterval(timer);
-			window.removeEventListener("device-event", onEvent);
+			if (onScreen.get(path) === shown) onScreen.delete(path);
 		};
-	}, [path, intervalMs]);
-	return { data, error, reload };
+	}, [path, data, set]);
+	useEffect(() => {
+		const onChange = (event: Event) => {
+			const justShown = event instanceof CustomEvent;
+			const age = Date.now() - (checkedAt.current ?? 0);
+			if (justShown && age >= RECENT_MS) return;
+			reload().catch(() => {});
+		};
+		window.addEventListener(CHANGED_EVENT, onChange);
+		return () => window.removeEventListener(CHANGED_EVENT, onChange);
+	}, [reload]);
+	return {
+		data,
+		error: poll.error && errorText(poll.error),
+		errorStatus: poll.error instanceof ApiError ? poll.error.status : null,
+		reload: () => void reload().catch(() => {}),
+	};
+}
+
+// The event's data, or nothing when the page cannot read it.
+function parsed<T>(event: Event, shape: Shape<T>): T | null {
+	try {
+		return shape(JSON.parse((event as MessageEvent<string>).data), "");
+	} catch {
+		return null;
+	}
 }
 
 // One EventSource for the whole page, carrying device events and texts. A
-// burst of either makes every useResource refetch once ("device-event"); each
-// text is also re-dispatched as MESSAGE_EVENT, and STREAM_OPEN_EVENT tells
-// message lists to catch up after a reconnect.
+// burst of either makes every useResource refetch once; each text also sends
+// a MESSAGE_EVENT, and STREAM_OPEN_EVENT tells message lists to catch up
+// after a reconnect.
 export function useDeviceEvents(): {
 	connected: boolean;
 	recent: DeviceEventView[];
@@ -124,10 +222,7 @@ export function useDeviceEvents(): {
 		// One refetch for a burst of events, such as the replay.
 		const refetchSoon = () => {
 			clearTimeout(refetch);
-			refetch = setTimeout(
-				() => window.dispatchEvent(new Event("device-event")),
-				100,
-			);
+			refetch = setTimeout(readAgain, 100);
 		};
 		source.onopen = () => {
 			setConnected(true);
@@ -135,144 +230,20 @@ export function useDeviceEvents(): {
 		};
 		source.onerror = () => setConnected(false);
 		source.addEventListener("device", (message) => {
-			const event = JSON.parse(
-				(message as MessageEvent<string>).data,
-			) as DeviceEventView;
-			setRecent((events) => [event, ...events].slice(0, 20));
+			const event = parsed(message, deviceEvent);
+			if (event) setRecent((events) => [event, ...events].slice(0, 20));
 			refetchSoon();
 		});
-		source.addEventListener("message", (message) => {
-			const text = JSON.parse(
-				(message as MessageEvent<string>).data,
-			) as MessageView;
-			window.dispatchEvent(
-				new CustomEvent<MessageView>(MESSAGE_EVENT, { detail: text }),
-			);
+		source.addEventListener("message", () => {
+			window.dispatchEvent(new Event(MESSAGE_EVENT));
 			refetchSoon();
 		});
+		const unwatch = watchVisibility();
 		return () => {
+			unwatch();
 			clearTimeout(refetch);
 			source.close();
 		};
 	}, []);
 	return { connected, recent };
-}
-
-// A live list of texts for `path` (a messages endpoint with its filters):
-// the newest page first, then anything after the cursor whenever a text
-// arrives or the stream reconnects, and older pages on request. The server
-// applies the filters, so a text for another number simply adds nothing.
-export function useMessages(path: string, pageSize = 50) {
-	const [messages, setMessages] = useState<MessageView[]>([]);
-	const [loaded, setLoaded] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [hasOlder, setHasOlder] = useState(false);
-	// Seqs that arrived after the first page, for a brief highlight.
-	const [fresh, setFresh] = useState<ReadonlySet<number>>(new Set());
-	const list = useRef<MessageView[]>([]);
-	const loadOlderNow = useRef(() => {});
-	useEffect(() => {
-		const join = path.includes("?") ? "&" : "?";
-		let cancelled = false;
-		let cursor: number | null = null;
-		let busy = false;
-		let again = false;
-		const show = (next: MessageView[]) => {
-			list.current = next;
-			setMessages(next);
-		};
-		// A text stored before its number was known comes back at a higher seq
-		// once it is; the newer copy replaces the older one.
-		const identity = (m: MessageView) =>
-			`${m.phone}|${m.provider}|${m.providerId}|${m.receivedAt}`;
-		const merge = (incoming: MessageView[], at: "top" | "bottom") => {
-			const known = new Set(list.current.map((m) => m.seq));
-			const added = incoming.filter((m) => !known.has(m.seq));
-			const replaced = new Set(added.map(identity));
-			const rest =
-				at === "top"
-					? list.current.filter((m) => !replaced.has(identity(m)))
-					: list.current;
-			show(at === "top" ? [...added, ...rest] : [...rest, ...added]);
-			return added;
-		};
-		const fail = (reason: unknown) => {
-			if (!cancelled)
-				setError(String(reason instanceof Error ? reason.message : reason));
-		};
-		const catchUp = async (): Promise<void> => {
-			if (cursor === null) return;
-			if (busy) {
-				again = true;
-				return;
-			}
-			busy = true;
-			try {
-				do {
-					again = false;
-					const page: MessagePageView = await api<MessagePageView>(
-						`${path}${join}after=${cursor}&limit=500`,
-					);
-					if (cancelled) return;
-					cursor = page.cursor;
-					const added = merge(page.messages.slice().reverse(), "top");
-					if (added.length > 0)
-						setFresh((set) => new Set([...set, ...added.map((m) => m.seq)]));
-					if (page.messages.length === 500) again = true;
-				} while (again);
-				setError(null);
-			} catch (reason) {
-				fail(reason);
-			} finally {
-				busy = false;
-			}
-		};
-		show([]);
-		setLoaded(false);
-		setError(null);
-		setFresh(new Set());
-		void api<MessagePageView>(`${path}${join}limit=${pageSize}`)
-			.then((page) => {
-				if (cancelled) return;
-				cursor = page.cursor;
-				show(page.messages);
-				setHasOlder(page.messages.length === pageSize);
-				setLoaded(true);
-				return catchUp();
-			})
-			.catch(fail);
-		loadOlderNow.current = () => {
-			const oldest = list.current.at(-1)?.seq;
-			if (oldest === undefined) return;
-			void api<MessagePageView>(
-				`${path}${join}before=${oldest}&limit=${pageSize}`,
-			)
-				.then((page) => {
-					if (cancelled) return;
-					setHasOlder(page.messages.length === pageSize);
-					merge(page.messages, "bottom");
-				})
-				.catch(fail);
-		};
-		const onChange = () => void catchUp();
-		window.addEventListener(MESSAGE_EVENT, onChange);
-		window.addEventListener(STREAM_OPEN_EVENT, onChange);
-		return () => {
-			cancelled = true;
-			window.removeEventListener(MESSAGE_EVENT, onChange);
-			window.removeEventListener(STREAM_OPEN_EVENT, onChange);
-		};
-	}, [path, pageSize]);
-	const loadOlder = useCallback(() => loadOlderNow.current(), []);
-	return { messages, loaded, error, hasOlder, loadOlder, fresh };
-}
-
-// Re-renders every `intervalMs` so relative times stay current.
-export function useNow(intervalMs = 30_000): number {
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), intervalMs);
-		return () => clearInterval(timer);
-	}, [intervalMs]);
-	return now;
 }

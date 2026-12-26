@@ -1,18 +1,14 @@
 import { ArrowLeft, Hash, MessageSquare, Search } from "lucide-react";
+import { useNow } from "pergola";
 import { useMemo, useState } from "react";
-import {
-	ApiError,
-	api,
-	type NumberView,
-	useMessages,
-	useNow,
-	useResource,
-} from "../api";
+import { ApiError, type NumberView, send, useResource } from "../api";
 import { MessageList } from "../components/messages";
 import { Badge, Empty, NoteEditor, SignalBars } from "../components/ui";
 import { ago, formatNumber, SERVICE_LABEL } from "../format";
+import { useMessages } from "../messages";
 import { linkProps, setQuery } from "../router";
 import { visibleNumbers } from "../search";
+import * as shapes from "../shapes";
 
 function Where({ number }: { number: NumberView }) {
 	if (!number.phone)
@@ -55,7 +51,10 @@ function Service({ number }: { number: NumberView }) {
 // Every number is rendered as page text (no paging), so the browser's
 // find-in-page searches all of them; the search box narrows the rows.
 export function NumbersPage({ search }: { search: string | null }) {
-	const numbers = useResource<{ numbers: NumberView[] }>("/numbers");
+	const numbers = useResource<{ numbers: NumberView[] }>(
+		"/numbers",
+		shapes.numbers,
+	);
 	const list = numbers.data?.numbers;
 	const query = search ?? "";
 	const [editing, setEditing] = useState<ReadonlySet<number>>(new Set());
@@ -71,7 +70,10 @@ export function NumbersPage({ search }: { search: string | null }) {
 			return next;
 		});
 	const saveNote = async (id: number, note: string) => {
-		await api(`/numbers/${id}`, { method: "PATCH", body: { note } });
+		await send(`/numbers/${id}`, shapes.numberView, {
+			method: "PATCH",
+			body: { note },
+		});
 		numbers.reload();
 	};
 	return (
@@ -172,9 +174,12 @@ export function NumbersPage({ search }: { search: string | null }) {
 }
 
 export function NumberPage({ id }: { id: string }) {
-	const number = useResource<NumberView>(`/numbers/${encodeURIComponent(id)}`);
+	const number = useResource<NumberView>(
+		`/numbers/${encodeURIComponent(id)}`,
+		shapes.numberView,
+	);
 	const save = async (patch: { note?: string; e164?: string | null }) => {
-		await api(`/numbers/${encodeURIComponent(id)}`, {
+		await send(`/numbers/${encodeURIComponent(id)}`, shapes.numberView, {
 			method: "PATCH",
 			body: patch,
 		});
@@ -223,14 +228,14 @@ export function NumberPage({ id }: { id: string }) {
 
 // Every text to this number, newest first, live.
 function NumberMessages({ id }: { id: string }) {
-	const { messages, loaded, error, hasOlder, loadOlder, fresh } = useMessages(
+	const { messages, loaded, error, loadOlder, fresh } = useMessages(
 		`/numbers/${encodeURIComponent(id)}/messages`,
 	);
 	const now = useNow();
 	return (
 		<section className="flex flex-col gap-3">
 			<h2 className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-				Texts{loaded ? ` (${messages.length}${hasOlder ? "+" : ""})` : ""}
+				Texts{loaded ? ` (${messages.length}${loadOlder ? "+" : ""})` : ""}
 			</h2>
 			{error && <Badge tone="bad">Could not load texts: {error}</Badge>}
 			{loaded && messages.length === 0 && (
@@ -246,7 +251,7 @@ function NumberMessages({ id }: { id: string }) {
 					now={now}
 				/>
 			)}
-			{hasOlder && (
+			{loadOlder && (
 				<button
 					type="button"
 					onClick={loadOlder}

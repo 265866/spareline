@@ -1,13 +1,14 @@
 import { MessageSquare, Search } from "lucide-react";
+import { useNow } from "pergola";
 import { useEffect, useState } from "react";
-import { useMessages, useNow } from "../api";
 import { MessageList } from "../components/messages";
 import { Badge, Empty } from "../components/ui";
+import { useMessages } from "../messages";
 import { setQuery } from "../router";
 
 // Every incoming text across all numbers, newest first, live.
 export function MessagesPage({ search }: { search: string | null }) {
-	const { messages, loaded, error, hasOlder, loadOlder, fresh } = useMessages(
+	const { messages, loaded, error, loadOlder, fresh } = useMessages(
 		`/messages${search ? `?q=${encodeURIComponent(search)}` : ""}`,
 	);
 	const now = useNow();
@@ -36,7 +37,7 @@ export function MessagesPage({ search }: { search: string | null }) {
 			{messages.length > 0 && (
 				<MessageList messages={messages} fresh={fresh} showNumber now={now} />
 			)}
-			{hasOlder && (
+			{loadOlder && (
 				<button
 					type="button"
 					onClick={loadOlder}

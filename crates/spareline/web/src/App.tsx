@@ -18,6 +18,7 @@ import { ScreenFocusPage, ScreensPage } from "./pages/Screens";
 import { SettingsPage } from "./pages/Settings";
 import { linkProps, useLocation } from "./router";
 import { useSession } from "./session";
+import * as shapes from "./shapes";
 import { StatusContext } from "./status";
 
 const NAV = [
@@ -45,7 +46,7 @@ function Shell({
 	const url = useLocation();
 	const path = url.pathname;
 	const { connected, recent } = useDeviceEvents();
-	const status = useResource<StatusView>("/status", 15_000);
+	const status = useResource<StatusView>("/status", shapes.status);
 	const adb = status.data?.adb;
 	const numberMatch = /^\/numbers\/([^/]+)$/.exec(path);
 	const screenMatch = /^\/screens\/([^/]+)$/.exec(path);
