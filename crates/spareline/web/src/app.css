@@ -594,6 +594,12 @@
 		inset: -12px -4px;
 		content: "";
 	}
+
+	/* The number under it stays its own, up to its edges. */
+	.text-from a {
+		position: relative;
+		z-index: 1;
+	}
 }
 
 .when-tip {
