@@ -42,3 +42,9 @@ against recorded phone output.
 - **Times as text in one form.** Every stored time is the 24-character form JavaScript's
   `toISOString` writes, such as `2026-10-28T08:41:51.104Z`, because queries compare and order the
   strings. `spareline_core::Timestamp` is the only way the code writes one.
+- **No JSON is stored.** Every JSON answer is `private, no-store`, so a browser keeps no texts,
+  numbers or phones on its disk. An attachment's file never changes, so a browser may keep it.
+- **Texts go out unpacked.** The large answers the UI polls are packed with Brotli or gzip, as the
+  browser accepts, and the UI's build packs its assets once. The event stream and the screens
+  aren't, so they arrive as they happen. Nor is any answer that quotes a text: anyone can text a
+  line, and how well their guess packs beside a login code would show in the answer's size.

@@ -58,6 +58,106 @@ async fn eight_texts(app: &TestApp) -> String {
     app.alice().await
 }
 
+#[test]
+fn signed_in_json_is_never_stored_and_streams_and_files_keep_their_own_rules() {
+    test_app::run(async {
+        let app = TestApp::start();
+        let session = eight_texts(&app).await;
+        let cookie = ["cookie", session.as_str()];
+        for (method, path, headers, body, status) in [
+            ("GET", "/api/v1/messages", vec![cookie], None, 200),
+            ("GET", "/api/v1/numbers/1/messages", vec![cookie], None, 200),
+            ("GET", "/api/v1/numbers", vec![cookie], None, 200),
+            ("GET", "/api/v1/phones", vec![cookie], None, 200),
+            ("GET", "/api/v1/sims", vec![cookie], None, 200),
+            ("GET", "/api/v1/status", vec![cookie], None, 200),
+            (
+                "GET",
+                "/api/v1/status",
+                vec![cookie, ["accept-encoding", "br"]],
+                None,
+                200,
+            ),
+            ("GET", "/api/v1/auth/me", vec![cookie], None, 200),
+            ("GET", "/api/v1/api-keys", vec![cookie], None, 200),
+            (
+                "PATCH",
+                "/api/v1/numbers/1",
+                vec![cookie],
+                Some(r#"{"note":"n"}"#),
+                200,
+            ),
+            ("PATCH", "/api/v1/numbers/1", vec![cookie], Some("{"), 400),
+            ("GET", "/api/v1/messages?limit=0", vec![cookie], None, 422),
+            ("GET", "/api/v1/numbers/999", vec![cookie], None, 404),
+            ("GET", "/api/v1/nothing", vec![cookie], None, 404),
+            ("GET", "/api/v1/events?latest=501", vec![cookie], None, 422),
+            ("GET", "/api/v1/messages", vec![], None, 401),
+        ] {
+            let answer = app.call(method, path, &headers, body).await;
+            assert_eq!(answer.status.as_u16(), status, "{path}: {}", answer.text());
+            assert_eq!(
+                answer.header("cache-control").as_deref(),
+                Some("private, no-store"),
+                "{method} {path} answering {status}"
+            );
+        }
+        for (path, rule) in [
+            ("/api/v1/events", "no-cache"),
+            (
+                "/assets/main-abc123.js",
+                "public, max-age=31536000, immutable",
+            ),
+            ("/", "no-cache"),
+        ] {
+            let answer = app.send("GET", path, &[cookie], None).await;
+            assert_eq!(answer.headers()["cache-control"], rule, "{path}");
+        }
+        app.sql
+            .execute_batch("DROP TABLE attachments; DROP TABLE messages;")
+            .expect("the tables go");
+        let failed = app.call("GET", "/api/v1/messages", &[cookie], None).await;
+        assert_eq!(failed.status.as_u16(), 500, "{}", failed.text());
+        assert_eq!(
+            failed.header("cache-control").as_deref(),
+            Some("private, no-store"),
+            "a failure"
+        );
+    });
+}
+
+#[test]
+fn texts_are_never_packed_beside_a_strangers_guess() {
+    test_app::run(async {
+        let app = TestApp::start();
+        let session = eight_texts(&app).await;
+        let long = "Fake text ".repeat(200);
+        ingest(&app, 1, vec![new_text(9, &long)]).await;
+        app.sql
+            .execute("UPDATE numbers SET note = ?", ["x".repeat(2000)])
+            .expect("the note is written");
+        for path in [
+            "/api/v1/messages",
+            "/api/v1/numbers/1/messages",
+            "/api/v1/numbers",
+            "/api/v1/numbers/1",
+        ] {
+            let headers = [
+                ["cookie", session.as_str()],
+                ["accept-encoding", "br, gzip"],
+            ];
+            let response = app.call("GET", path, &headers, None).await;
+            assert_eq!(response.status, StatusCode::OK, "{path}");
+            assert!(response.body.len() > 1024, "{path} is large enough to pack");
+            assert!(
+                response.text().contains("Fake text"),
+                "{path} quotes a text"
+            );
+            assert_eq!(response.header("content-encoding"), None, "{path}");
+        }
+    });
+}
+
 fn seqs(page: &Value) -> Vec<i64> {
     page["messages"]
         .as_array()

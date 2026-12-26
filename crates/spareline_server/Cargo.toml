@@ -23,6 +23,7 @@ spareline_core = { path = "../spareline_core" }
 spareline_db = { path = "../spareline_db" }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "rt", "signal", "sync", "time"] }
+tower-http = { workspace = true, features = ["compression-br", "compression-gzip", "fs"] }
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }
@@ -39,6 +40,7 @@ tokio = { workspace = true, features = [
     "time",
 ] }
 tokio-tungstenite.workspace = true
+tower-http = { workspace = true, features = ["decompression-br", "decompression-gzip"] }
 
 [lints]
 workspace = true
