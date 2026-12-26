@@ -70,12 +70,7 @@ function SignedIn({
 	const screen = /^\/screens\/([^/]+)$/.exec(path)?.[1];
 
 	let page: ReactNode;
-	if (path === "/" || path === "/phones")
-		page = (
-			<Page title="Phones">
-				<PhonesPage recent={recent} />
-			</Page>
-		);
+	if (path === "/" || path === "/phones") page = <PhonesPage recent={recent} />;
 	else if (number)
 		page = (
 			<Page title="Number">

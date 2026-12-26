@@ -1,13 +1,14 @@
+import { CircleAlert, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
 import {
-	AlertTriangle,
-	CircleAlert,
-	RefreshCw,
-	ShieldCheck,
-	Wand2,
-} from "lucide-react";
-import { useState } from "react";
-import { send } from "../api";
-import { ago } from "../format";
+	Button,
+	Callout,
+	confirm,
+	ErrorState,
+	NeedsYouList,
+	RelativeTime,
+	useFormat,
+} from "pergola";
+import { cache, type StatusView, send } from "../api";
 import {
 	alertText,
 	bannerAlerts,
@@ -17,229 +18,202 @@ import {
 } from "../phone-status";
 import { checkReport, provisionReport } from "../shapes";
 import { useStatus } from "../status";
-
-const SEVERITY_COLOR = {
-	critical: "text-red-700 dark:text-red-400",
-	warning: "text-amber-700 dark:text-amber-400",
-	info: "text-zinc-600 dark:text-zinc-300",
-} as const;
+import { dismissTask, runTask, useTask } from "../tasks";
 
 // Shown at the top of the Phones page only while there are alerts the phone
-// cards do not already show: red when any is critical, amber otherwise.
+// cards do not already show.
 export function MonitorAlerts() {
-	const monitor = useStatus();
+	const { data, error, reload } = useStatus();
 	const resultsFor = (serial: string) =>
-		monitor.data?.phones.find((phone) => phone.serial === serial)?.policy?.check
+		data?.phones.find((phone) => phone.serial === serial)?.policy?.check
 			?.results;
-	const alerts = bannerAlerts(monitor.data?.alerts ?? [], resultsFor);
-	if (monitor.error)
-		return (
-			<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
-				Could not load the phone status: {monitor.error}
-			</div>
-		);
-	if (alerts.length === 0) return null;
-	const critical = alerts.some((alert) => alert.severity === "critical");
 	return (
-		<section
-			className={`flex gap-3 rounded-lg border p-3 text-sm ${
-				critical
-					? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
-					: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-			}`}
-		>
-			<AlertTriangle size={18} className="mt-0.5 shrink-0" />
-			<div className="flex flex-col gap-1">
-				<h2 className="font-semibold">
-					{alerts.length === 1
-						? "1 thing needs attention"
-						: `${alerts.length} things need attention`}
-				</h2>
-				<ul className="flex flex-col gap-1">
-					{alerts.map((alert) => (
-						<li key={alert.key}>
-							<span className="font-mono text-xs">{alert.serial}</span>{" "}
-							{alertText(alert, resultsFor(alert.serial))}
-						</li>
-					))}
-				</ul>
-			</div>
-		</section>
+		<>
+			{error && (
+				<ErrorState
+					look="line"
+					title="Could not load the phone status"
+					error={error}
+					onRetry={reload}
+				/>
+			)}
+			<NeedsYouList
+				title="What needs attention"
+				empty={null}
+				stale={error !== null}
+				items={bannerAlerts(data?.alerts ?? [], resultsFor).map((alert) => ({
+					id: alert.key,
+					severity: alert.severity,
+					code: alert.serial,
+					since: alert.since,
+					title: alertText(alert, resultsFor(alert.serial)),
+				}))}
+			/>
+		</>
 	);
 }
 
-function formatBytes(bytes: number): string {
-	if (bytes < 1000) return `${bytes} B`;
-	if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`;
-	return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
+type Action = "check" | "provision";
+const taskOf = (serial: string, action: Action) => `${action}:${serial}`;
+const isSeen = () =>
+	location.pathname === "/" || location.pathname === "/phones";
 
-function useAction(serial: string, reload: () => void) {
-	const [running, setRunning] = useState<"check" | "provision" | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const run = async (action: "check" | "provision") => {
-		setRunning(action);
-		setError(null);
-		try {
+function act(serial: string, action: Action): void {
+	const other = action === "check" ? "provision" : "check";
+	dismissTask(taskOf(serial, other));
+	void runTask(taskOf(serial, action), {
+		work: async () => {
 			// A JSON body makes the request one a cross-site form cannot send.
 			const path = `/phones/${encodeURIComponent(serial)}/${action}`;
-			await send<unknown>(
-				path,
-				action === "check" ? checkReport : provisionReport,
-				{
-					method: "POST",
-					body: {},
-				},
-			);
-		} catch (reason) {
-			setError(reason instanceof Error ? reason.message : String(reason));
-		} finally {
-			setRunning(null);
-			reload();
-		}
-	};
-	return { running, error, run };
+			const init = { method: "POST", body: {} };
+			try {
+				await (action === "check"
+					? send(path, checkReport, init)
+					: send(path, provisionReport, init));
+			} finally {
+				// Busy until the phone's new state is on screen.
+				await cache.invalidate("/status").catch(() => {});
+			}
+		},
+		failed:
+			action === "check"
+				? `Could not check ${serial}`
+				: `Could not set up ${serial}`,
+		isSeen,
+	});
 }
 
-function ActionButton({
-	onClick,
-	busy,
-	disabled,
-	icon,
-	children,
-	title,
-}: {
-	onClick: () => void;
-	busy: boolean;
-	disabled?: boolean;
-	icon: React.ReactNode;
-	children: React.ReactNode;
-	title: string;
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={busy || disabled}
-			title={title}
-			className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50 dark:hover:bg-zinc-800"
-		>
-			{busy ? <RefreshCw size={12} className="animate-spin" /> : icon}
-			{children}
-		</button>
-	);
-}
-
-function setupConfirm(profile: {
-	name: string;
-	setUp: string[];
-	removesApps: boolean;
-}): string {
-	const removes = profile.removesApps;
-	return `Set up this phone with the ${profile.name} profile?
-
-${profile.setUp.map((line) => `- ${line}`).join("\n")}${removes ? "\n\nRemoving an app deletes its data. The app can be reinstalled later, but its data cannot be restored." : ""}`;
+// What Set up does comes from the server's profile, the loss of data too.
+async function askToSetUp(
+	phone: { serial: string; title: string },
+	profile: NonNullable<StatusView["profile"]>,
+): Promise<void> {
+	const isConfirmed = await confirm({
+		title: `Set up this phone with the ${profile.name} profile?`,
+		facts: [{ label: "Phone", value: `${phone.title}, ${phone.serial}` }],
+		body: (
+			<ul className="bullets">
+				{profile.setUp.map((line) => (
+					<li key={line}>{line}</li>
+				))}
+			</ul>
+		),
+		warning: profile.removesApps
+			? "Removing an app deletes its data. The app can be reinstalled later, but its data cannot be restored."
+			: undefined,
+		action: "Set up phone",
+		tone: profile.removesApps ? "danger" : "normal",
+	});
+	if (isConfirmed) act(phone.serial, "provision");
 }
 
 // The monitor's part of a phone card: the data alarm, "Policy OK" or only
 // the rules the phone fails, and Set up phone while it is not set up yet.
-export function PhoneMonitor({ serial }: { serial: string }) {
+export function PhoneMonitor({
+	serial,
+	title,
+}: {
+	serial: string;
+	title: string;
+}) {
 	const monitor = useStatus();
+	const format = useFormat();
+	const checking = useTask(taskOf(serial, "check"));
+	const provisioning = useTask(taskOf(serial, "provision"));
 	const entry = monitor.data?.phones.find((phone) => phone.serial === serial);
-	const policy = entry?.policy ?? null;
-	const action = useAction(serial, monitor.reload);
 	const profile = monitor.data?.profile ?? null;
 	if (!entry || !profile) return null;
+	const policy = entry.policy;
 	const check = policy?.check;
 	const status = safetyStatus(check);
 	const over = check?.usage.filter((sim) => sim.over) ?? [];
 	const provision = policy?.provision;
 	const note = provisionNote(provision);
-	const online = entry.status === "online";
-	const settingUp =
-		action.running === "provision" || policy?.busy === "provision";
+	const isOnline = entry.status === "online";
+	const isIdle = !checking.running && !provisioning.running;
+	const isSettingUp = provisioning.running || policy?.busy === "provision";
 	const showSetup =
-		settingUp || (online && check != null && needsSetup(check.results));
+		isSettingUp || (isOnline && check != null && needsSetup(check.results));
 	return (
-		<div className="flex flex-col gap-2">
+		<div className="monitor">
 			{policy?.dataAlarm && (
-				<div className="flex gap-2 rounded-lg bg-red-600 p-3 text-sm text-white">
-					<AlertTriangle size={18} className="shrink-0" />
-					<span>
-						Mobile data used:{" "}
-						{over
-							.map(
-								(sim) =>
-									`SIM ${sim.slot === null ? `sub ${sim.subId}` : sim.slot + 1} ${formatBytes(sim.rx + sim.tx)}`,
-							)
-							.join(", ")}{" "}
-						in 24 h. Data was turned off again.
-					</span>
-				</div>
+				<Callout tone="danger" solid>
+					Mobile data used:{" "}
+					{over
+						.map(
+							(sim) =>
+								`SIM ${sim.slot === null ? `sub ${sim.subId}` : sim.slot + 1} ${format.bytes(sim.rx + sim.tx)}`,
+						)
+						.join(", ")}{" "}
+					in 24 h. Data was turned off again.
+				</Callout>
 			)}
-			<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+			<div className="monitor-line">
 				{status.kind === "unchecked" ? (
-					<span className="text-zinc-400">Policy not checked yet</span>
+					<span className="muted">Policy not checked yet</span>
 				) : status.kind === "ok" ? (
-					<span
-						className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400"
-						title={`All ${status.rules} rules pass · checked ${ago(status.at)}`}
-					>
+					<span className="policy-ok">
 						<ShieldCheck size={15} /> Policy OK
 					</span>
 				) : (
-					<span className="font-medium">
+					<b>
 						Policy: {status.problems.length} problem
 						{status.problems.length === 1 ? "" : "s"}
-					</span>
+					</b>
 				)}
-				<span className="flex gap-1">
-					<ActionButton
-						onClick={() => action.run("check")}
-						busy={action.running === "check" || policy?.busy === "check"}
-						disabled={!online || action.running !== null}
+				<span className="monitor-actions">
+					<Button
+						size="sm"
 						icon={<RefreshCw size={12} />}
-						title={`Check every rule now${check ? ` (last checked ${ago(check.at)})` : ""}`}
+						busy={checking.running || policy?.busy === "check"}
+						disabled={!isOnline || !isIdle}
+						onClick={() => act(serial, "check")}
 					>
 						Check now
-					</ActionButton>
+					</Button>
 					{showSetup && (
-						<ActionButton
-							onClick={() => {
-								if (window.confirm(setupConfirm(profile)))
-									void action.run("provision");
-							}}
-							busy={settingUp}
-							disabled={!online || action.running !== null}
+						<Button
+							size="sm"
 							icon={<Wand2 size={12} />}
-							title={`Apply the ${profile.name} profile, then verify`}
+							busy={isSettingUp}
+							disabled={!isOnline || !isIdle}
+							onClick={() => void askToSetUp({ serial, title }, profile)}
 						>
 							Set up phone
-						</ActionButton>
+						</Button>
 					)}
 				</span>
 			</div>
 			{status.kind === "problems" && (
-				<ul className="flex flex-col gap-1 text-sm">
+				<ul className="problems">
 					{status.problems.map((problem) => (
-						<li
-							key={problem.id}
-							className={`flex gap-1.5 ${SEVERITY_COLOR[problem.severity]}`}
-						>
-							<CircleAlert size={15} className="mt-0.5 shrink-0" />
+						<li key={problem.id} data-severity={problem.severity}>
+							<CircleAlert size={15} />
 							<span>{problem.text}</span>
 						</li>
 					))}
 				</ul>
 			)}
 			{note && (
-				<span className="text-xs text-red-600" title={provision?.at}>
-					{note}
-				</span>
+				<p className="failed">
+					{note} (<RelativeTime at={provision?.at} />)
+				</p>
 			)}
-			{action.error && (
-				<span className="text-xs text-red-600">{action.error}</span>
-			)}
+			{(["check", "provision"] as const).map((action) => {
+				const { error } = action === "check" ? checking : provisioning;
+				return (
+					error && (
+						<Callout
+							key={action}
+							tone="danger"
+							look="line"
+							onDismiss={() => dismissTask(taskOf(serial, action))}
+						>
+							{error}
+						</Callout>
+					)
+				);
+			})}
 		</div>
 	);
 }

@@ -103,3 +103,164 @@
 	align-items: flex-end;
 	gap: var(--pg-space-3);
 }
+
+.bullets {
+	margin: 0;
+	padding-inline-start: 1.2em;
+	list-style: disc;
+}
+
+.failed {
+	margin: 0;
+	color: var(--pg-danger-text);
+	font-size: var(--pg-fs-table);
+}
+
+.warned {
+	color: var(--pg-warning-text);
+	font-size: var(--pg-fs-table);
+}
+
+.number {
+	color: var(--pg-text);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.number:hover {
+	text-decoration: underline;
+}
+
+/* ---------- Phones ---------- */
+
+.phones {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+	align-items: start;
+	gap: var(--pg-space-4);
+}
+
+.phone,
+.monitor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-3);
+}
+
+.monitor {
+	gap: var(--pg-space-2);
+}
+
+.monitor-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--pg-space-2);
+}
+
+.monitor-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.policy-ok {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--pg-ok-text);
+	font-weight: 500;
+}
+
+.problems {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--pg-fs-body);
+	overflow-wrap: anywhere;
+}
+
+.problems > li {
+	display: flex;
+	gap: 6px;
+	color: var(--pg-text);
+}
+
+.problems > li[data-severity="critical"] {
+	color: var(--pg-danger-text);
+}
+
+.problems > li[data-severity="warning"] {
+	color: var(--pg-warning-text);
+}
+
+.problems svg {
+	flex: none;
+	margin-top: 2px;
+}
+
+.battery {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--pg-space-3);
+	font-variant-numeric: tabular-nums;
+}
+
+.battery > span {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--pg-space-1);
+}
+
+.battery [data-bad] {
+	color: var(--pg-danger-text);
+	font-weight: 500;
+}
+
+.sim {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	font-size: var(--pg-fs-body);
+}
+
+.service {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--pg-space-2);
+}
+
+.signal {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+}
+
+.signal > span {
+	width: 4px;
+	height: 5px;
+	border-radius: 1px;
+	background: var(--pg-line-hover);
+}
+
+.signal > span:nth-child(2) {
+	height: 8px;
+}
+
+.signal > span:nth-child(3) {
+	height: 11px;
+}
+
+.signal > span:nth-child(4) {
+	height: 14px;
+}
+
+.signal > [data-on] {
+	background: var(--pg-text);
+}
