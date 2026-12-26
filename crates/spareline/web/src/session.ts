@@ -36,6 +36,13 @@ function forget(): void {
 	cancelConfirm();
 }
 
+// After a session that ended by itself, the same person goes on, with what
+// they typed. Another one starts with nothing.
+function hold(name: string): void {
+	if (lastName !== null && lastName !== name) forget();
+	lastName = name;
+}
+
 // Asks the server who is signed in.
 async function readSession(): Promise<Session> {
 	const response = await request("/auth/me");
@@ -61,8 +68,8 @@ export function useSession() {
 	const refresh = useCallback(async () => {
 		try {
 			const session = await readSession();
-			if (session.state === "signed-in") lastName = session.name;
-			else if (session.state === "signed-out") cache.clear();
+			if (session.state === "signed-out") cache.clear();
+			if (session.state === "signed-in") hold(session.name);
 			setSession(session);
 		} catch (reason) {
 			// A page that is already open stays; its next read asks again.
@@ -86,9 +93,7 @@ export function useSession() {
 			method: "POST",
 			body: { name, password },
 		});
-		// After a session that ended by itself, the same person goes on.
-		if (lastName !== result.user.name) forget();
-		lastName = result.user.name;
+		hold(result.user.name);
 		setSession({ state: "signed-in", name: result.user.name });
 	}, []);
 
