@@ -11,6 +11,8 @@ import { messagePage } from "./shapes";
 
 // How many texts one catch-up answer holds at most.
 const CATCH_UP = 500;
+// How long a text that arrived by itself stays marked, once the tab shows.
+const FRESH_MS = 8_000;
 
 // A text stored before its number was known comes back at a higher seq once
 // it is; the newer copy replaces the older one.
@@ -40,7 +42,7 @@ export type Messages = {
 	loadOlder: (() => void) | null;
 	loadingOlder: boolean;
 	olderError: string | null;
-	// Seqs that arrived by themselves since the first page.
+	// Seqs that arrived by themselves a moment ago.
 	fresh: ReadonlySet<number>;
 };
 
@@ -71,6 +73,26 @@ export function useMessages(path: string, pageSize = 50): Messages {
 			list = next;
 			setMessages(next);
 		};
+		const timers = new Set<ReturnType<typeof setTimeout>>();
+		// Marked while the tab was hidden, so nobody has seen them yet.
+		let unseen: number[] = [];
+		const fade = (seqs: number[]) => {
+			const timer = setTimeout(() => {
+				timers.delete(timer);
+				setFresh((set) => new Set([...set].filter((s) => !seqs.includes(s))));
+			}, FRESH_MS);
+			timers.add(timer);
+		};
+		const mark = (seqs: number[]) => {
+			setFresh((set) => new Set([...set, ...seqs]));
+			if (document.hidden) unseen.push(...seqs);
+			else fade(seqs);
+		};
+		const onVisible = () => {
+			if (document.hidden || unseen.length === 0) return;
+			fade(unseen);
+			unseen = [];
+		};
 		const loadFirst = async (): Promise<void> => {
 			const page = await read(`limit=${pageSize}`);
 			if (cancelled) return;
@@ -87,8 +109,7 @@ export function useMessages(path: string, pageSize = 50): Messages {
 			cursor = page.cursor;
 			const next = merge(list, page.messages.slice().reverse(), "top");
 			show(next.list);
-			if (next.added.length > 0)
-				setFresh((set) => new Set([...set, ...next.added.map((m) => m.seq)]));
+			if (next.added.length > 0) mark(next.added.map((m) => m.seq));
 			if (page.messages.length === CATCH_UP) again = true;
 		};
 		const catchUp = async (): Promise<void> => {
@@ -139,8 +160,11 @@ export function useMessages(path: string, pageSize = 50): Messages {
 		onChange();
 		window.addEventListener(MESSAGE_EVENT, onChange);
 		window.addEventListener(STREAM_OPEN_EVENT, onChange);
+		document.addEventListener("visibilitychange", onVisible);
 		return () => {
 			cancelled = true;
+			for (const timer of timers) clearTimeout(timer);
+			document.removeEventListener("visibilitychange", onVisible);
 			window.removeEventListener(MESSAGE_EVENT, onChange);
 			window.removeEventListener(STREAM_OPEN_EVENT, onChange);
 		};
