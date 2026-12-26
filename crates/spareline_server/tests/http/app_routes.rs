@@ -614,6 +614,28 @@ fn a_stream_that_misses_bus_events_reads_them_from_the_database() {
 }
 
 #[test]
+fn a_caller_that_accepts_packing_still_gets_the_stream_as_it_happens() {
+    test_app::run(async {
+        let app = TestApp::start();
+        let session = app.alice().await;
+        app.store_events(1, "adb.reachable").await;
+        let headers = [
+            ["cookie", session.as_str()],
+            ["accept-encoding", "br, gzip"],
+        ];
+        let response = app
+            .send("GET", "/api/v1/events?after=0", &headers, None)
+            .await;
+        assert_eq!(response.headers().get("content-encoding"), None, "unpacked");
+        assert_eq!(response.headers().get("vary"), None, "nor varied");
+        let mut stream = response.into_body().into_data_stream();
+        let mut text = String::new();
+        read_until(&mut stream, &mut text, r#"{"i":0}"#).await;
+        read_until(&mut stream, &mut text, ": keep-alive").await;
+    });
+}
+
+#[test]
 fn an_asset_path_that_is_a_directory_is_a_404_not_a_server_error() {
     test_app::run(async {
         let app = TestApp::start();

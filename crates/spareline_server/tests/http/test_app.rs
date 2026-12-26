@@ -29,6 +29,7 @@ use spareline_server::{
 };
 use tokio::runtime::Builder;
 use tokio::time;
+use tower_http::decompression::Decompression;
 
 use crate::b30_stand_in::{B30, B30StandIn};
 
@@ -298,6 +299,24 @@ impl TestApp {
             headers,
             body,
         }
+    }
+
+    /// The body of `GET path`, unpacked by a client that reads what it asked for in `headers`.
+    pub(crate) async fn unpacked(&self, path: &str, headers: &[[&str; 2]]) -> Bytes {
+        use tower::ServiceExt as _;
+
+        let mut request = Request::builder().uri(path);
+        for [name, value] in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Body::empty()).expect("the request is valid");
+        let response = Decompression::new(self.router.clone())
+            .oneshot(request)
+            .await
+            .expect("the router answers");
+        body::to_bytes(Body::new(response.into_body()), usize::MAX)
+            .await
+            .expect("the body unpacks")
     }
 
     /// Sends a request and returns the response with its body unread, for streams.

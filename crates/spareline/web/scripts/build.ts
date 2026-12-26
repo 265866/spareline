@@ -1,7 +1,9 @@
 // Bundles the UI into dist/: index.html plus content-hashed assets under
-// /assets/, which the server caches forever.
-import { rmSync } from "node:fs";
+// /assets/, which the server caches forever, each with the Brotli and gzip
+// copies it can send.
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import tailwind from "bun-plugin-tailwind";
 
 const root = join(import.meta.dir, "..");
@@ -30,6 +32,15 @@ const result = await Bun.build({
 });
 if (!result.success)
 	throw new AggregateError(result.logs, "the web UI did not build");
+const assets = join(outdir, "assets");
+for (const name of readdirSync(assets)) {
+	// Fonts and pictures are packed already.
+	if (!/\.(?:js|css|svg)$/.test(name)) continue;
+	const file = join(assets, name);
+	const content = readFileSync(file);
+	writeFileSync(`${file}.br`, brotliCompressSync(content));
+	writeFileSync(`${file}.gz`, gzipSync(content, { level: 9 }));
+}
 for (const output of result.outputs)
 	console.log(
 		`${output.path.slice(outdir.length + 1).padEnd(40)} ${(output.size / 1024).toFixed(1)} KiB`,

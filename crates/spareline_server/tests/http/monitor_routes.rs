@@ -198,3 +198,47 @@ fn a_check_on_an_online_phone_answers_its_report() {
         );
     });
 }
+
+#[test]
+fn large_answers_are_packed_as_the_caller_accepts() {
+    test_app::run(async {
+        let app = TestApp::with_b30_and(b30_settings(), Monitoring::Running).await;
+        let session = app.alice().await;
+        for path in ["/api/v1/status", "/api/docs/json"] {
+            let cookie = ["cookie", session.as_str()];
+            let whole = app.call("GET", path, &[cookie], None).await;
+            assert!(whole.body.len() > 1024, "{path} is large enough to pack");
+            assert_eq!(whole.header("content-encoding"), None, "{path} unasked");
+            assert_eq!(whole.header("vary").as_deref(), Some("accept-encoding"));
+            for coding in ["br", "gzip"] {
+                let headers = [cookie, ["accept-encoding", coding]];
+                let packed = app.call("GET", path, &headers, None).await;
+                assert_eq!(packed.status, StatusCode::OK, "{path} as {coding}");
+                assert_eq!(packed.header("content-encoding").as_deref(), Some(coding));
+                assert_eq!(packed.header("vary").as_deref(), Some("accept-encoding"));
+                assert!(
+                    packed.body.len() * 2 < whole.body.len(),
+                    "{path} as {coding} is {} of {} bytes",
+                    packed.body.len(),
+                    whole.body.len()
+                );
+                assert_eq!(
+                    app.unpacked(path, &headers).await,
+                    whole.body,
+                    "{path} as {coding} unpacks to the same"
+                );
+                let head = app.call("HEAD", path, &headers, None).await;
+                assert_eq!(head.header("content-encoding").as_deref(), Some(coding));
+                assert!(head.body.is_empty(), "HEAD {path} has no body");
+            }
+            let refusal = [cookie, ["accept-encoding", "identity, gzip;q=0, br;q=0"]];
+            let refused = app.call("GET", path, &refusal, None).await;
+            assert_eq!(refused.header("content-encoding"), None, "{path} refused");
+            assert_eq!(refused.body, whole.body, "{path} refused");
+        }
+        let small = app
+            .call("GET", "/healthz", &[["accept-encoding", "br"]], None)
+            .await;
+        assert_eq!(small.header("content-encoding"), None, "too small to pack");
+    });
+}

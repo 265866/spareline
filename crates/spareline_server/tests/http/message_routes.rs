@@ -58,6 +58,38 @@ async fn eight_texts(app: &TestApp) -> String {
     app.alice().await
 }
 
+#[test]
+fn texts_are_never_packed_beside_a_strangers_guess() {
+    test_app::run(async {
+        let app = TestApp::start();
+        let session = eight_texts(&app).await;
+        let long = "Fake text ".repeat(200);
+        ingest(&app, 1, vec![new_text(9, &long)]).await;
+        app.sql
+            .execute("UPDATE numbers SET note = ?", ["x".repeat(2000)])
+            .expect("the note is written");
+        for path in [
+            "/api/v1/messages",
+            "/api/v1/numbers/1/messages",
+            "/api/v1/numbers",
+            "/api/v1/numbers/1",
+        ] {
+            let headers = [
+                ["cookie", session.as_str()],
+                ["accept-encoding", "br, gzip"],
+            ];
+            let response = app.call("GET", path, &headers, None).await;
+            assert_eq!(response.status, StatusCode::OK, "{path}");
+            assert!(response.body.len() > 1024, "{path} is large enough to pack");
+            assert!(
+                response.text().contains("Fake text"),
+                "{path} quotes a text"
+            );
+            assert_eq!(response.header("content-encoding"), None, "{path}");
+        }
+    });
+}
+
 fn seqs(page: &Value) -> Vec<i64> {
     page["messages"]
         .as_array()

@@ -3,9 +3,11 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio::fs;
+use tower_http::services::ServeFile;
 
 use crate::api_error::ApiError;
 
@@ -25,28 +27,50 @@ impl WebFiles {
         Self { root }
     }
 
-    /// Answers `GET /assets/<rest>`: the file, cached forever, or a plain-text 404 for anything
-    /// missing or outside `assets/`.
-    pub async fn asset(&self, rest: &str) -> Response {
+    /// Answers `GET /assets/<rest>` from a caller that sent `headers`: the file, or the copy the
+    /// build packed beside it that the caller accepts, cached forever, or a plain-text 404 for
+    /// anything missing or outside `assets/`. A range gets the whole file.
+    pub async fn asset(&self, rest: &str, headers: &HeaderMap) -> Response {
         let Some(path) = self.asset_path(rest) else {
             return not_found_text();
         };
         if !self.resolves_inside_assets(&path).await {
             return not_found_text();
         }
-        match read_file(&path).await {
-            Ok(Some(bytes)) => {
-                let content_type = content_type_of(&path);
-                (
-                    [
-                        (header::CONTENT_TYPE, content_type),
-                        (header::CACHE_CONTROL, HeaderValue::from_static(ASSET_CACHE)),
-                    ],
-                    bytes,
-                )
-                    .into_response()
+        if !fs::metadata(&path).await.is_ok_and(|found| found.is_file()) {
+            return not_found_text();
+        }
+        let mut file = ServeFile::new(&path);
+        if self
+            .resolves_inside_assets(&packed_copy(&path, ".br"))
+            .await
+        {
+            file = file.precompressed_br();
+        }
+        if self
+            .resolves_inside_assets(&packed_copy(&path, ".gz"))
+            .await
+        {
+            file = file.precompressed_gzip();
+        }
+        let mut accepting = Request::new(Body::empty());
+        for accepted in headers.get_all(header::ACCEPT_ENCODING) {
+            accepting
+                .headers_mut()
+                .append(header::ACCEPT_ENCODING, accepted.clone());
+        }
+        match file.try_call(accepting).await {
+            Ok(found) if found.status() == StatusCode::OK => {
+                let mut response = found.map(Body::new);
+                let headers = response.headers_mut();
+                headers.remove(header::ACCEPT_RANGES);
+                headers.remove(header::LAST_MODIFIED);
+                headers.insert(header::CONTENT_TYPE, content_type_of(&path));
+                headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(ASSET_CACHE));
+                headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+                response
             }
-            Ok(None) | Err(_) => not_found_text(),
+            Ok(_) | Err(_) => not_found_text(),
         }
     }
 
@@ -103,6 +127,14 @@ impl WebFiles {
             .all(|component| matches!(component, Component::Normal(_)));
         only_names.then(|| self.root.join("assets").join(relative))
     }
+}
+
+/// Where the build puts the copy of the file at `path` that it packed, `suffix` being `.br` or
+/// `.gz`.
+fn packed_copy(path: &Path, suffix: &str) -> PathBuf {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(suffix);
+    PathBuf::from(copy)
 }
 
 /// The bytes of the regular file at `path`, or `None` when there is none.
@@ -231,7 +263,8 @@ mod tests {
     fn serves_an_asset_cached_forever() {
         block_on(async {
             let built = built(Index::Built);
-            let response = built.files.asset("index-abc123.js").await;
+            let plain = HeaderMap::new();
+            let response = built.files.asset("index-abc123.js", &plain).await;
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(header_of(&response, header::CACHE_CONTROL), ASSET_CACHE);
             assert_eq!(
@@ -239,11 +272,55 @@ mod tests {
                 "text/javascript; charset=utf-8"
             );
             assert_eq!(text(response).await, "console.log(1)");
-            let nested = built.files.asset("nested/x.css").await;
+            let nested = built.files.asset("nested/x.css", &plain).await;
             assert_eq!(
                 header_of(&nested, header::CONTENT_TYPE),
                 "text/css; charset=utf-8"
             );
+        });
+    }
+
+    fn accepting(encodings: &'static str) -> HeaderMap {
+        HeaderMap::from_iter([(header::ACCEPT_ENCODING, HeaderValue::from_static(encodings))])
+    }
+
+    #[test]
+    fn sends_the_packed_copy_the_caller_accepts() {
+        block_on(async {
+            let built = built(Index::Built);
+            let assets = built.directory.join("web/assets");
+            std_fs::write(assets.join("index-abc123.js.br"), "br copy").unwrap();
+            std_fs::write(assets.join("index-abc123.js.gz"), "gz copy").unwrap();
+            for (encodings, sent, body) in [
+                ("gzip, deflate, br, zstd", Some("br"), "br copy"),
+                ("gzip", Some("gzip"), "gz copy"),
+                ("br;q=0, gzip;q=0.5", Some("gzip"), "gz copy"),
+                ("identity", None, "console.log(1)"),
+                ("gzip;q=0, br;q=0", None, "console.log(1)"),
+            ] {
+                let response = built
+                    .files
+                    .asset("index-abc123.js", &accepting(encodings))
+                    .await;
+                let encoding = response
+                    .headers()
+                    .get(header::CONTENT_ENCODING)
+                    .map(|value| value.to_str().unwrap());
+                assert_eq!(encoding, sent, "{encodings}");
+                assert_eq!(header_of(&response, header::VARY), "accept-encoding");
+                assert_eq!(header_of(&response, header::CACHE_CONTROL), ASSET_CACHE);
+                assert_eq!(
+                    header_of(&response, header::CONTENT_TYPE),
+                    "text/javascript; charset=utf-8"
+                );
+                assert_eq!(text(response).await, body, "{encodings}");
+            }
+            let unpacked = built.files.asset("nested/x.css", &accepting("br")).await;
+            assert!(
+                !unpacked.headers().contains_key(header::CONTENT_ENCODING),
+                "a file with no packed copy goes as it is"
+            );
+            assert_eq!(text(unpacked).await, "a{}");
         });
     }
 
@@ -259,7 +336,7 @@ mod tests {
                 "a\\b",
                 "nested",
             ] {
-                let response = built.files.asset(rest).await;
+                let response = built.files.asset(rest, &HeaderMap::new()).await;
                 assert_eq!(response.status(), StatusCode::NOT_FOUND, "{rest:?}");
                 assert_eq!(text(response).await, "not found");
             }
@@ -284,9 +361,13 @@ mod tests {
             let built = built(Index::Built);
             let link = built.directory.join("web/assets/leak.txt");
             unix_fs::symlink(built.directory.join("secret.txt"), &link).unwrap();
-            let response = built.files.asset("leak.txt").await;
+            let response = built.files.asset("leak.txt", &HeaderMap::new()).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
             assert_eq!(text(response).await, "not found");
+            let copy = built.directory.join("web/assets/index-abc123.js.br");
+            unix_fs::symlink(built.directory.join("secret.txt"), &copy).unwrap();
+            let response = built.files.asset("index-abc123.js", &accepting("br")).await;
+            assert_eq!(text(response).await, "console.log(1)", "nor from a copy");
         });
     }
 
