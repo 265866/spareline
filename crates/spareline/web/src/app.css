@@ -615,6 +615,12 @@
 
 /* ---------- Alerts ---------- */
 
+.late-alerts {
+	display: flex;
+	align-items: center;
+	height: var(--pg-touch);
+}
+
 .alert {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;

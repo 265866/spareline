@@ -53,8 +53,11 @@ function Alert({ alert, text }: { alert: AlertView; text: string }) {
 }
 
 // Shown at the top of the Phones page only while there are alerts the phone
-// cards do not already show.
-export function MonitorAlerts() {
+// cards do not already show. When they come after the phones, they take the
+// one line that was kept for them, and open from there, so nothing moves
+// under a finger.
+export function MonitorAlerts({ isLate }: { isLate: boolean }) {
+	const [isOpen, setOpen] = useState(false);
 	const { data, error, reload } = useStatus();
 	const resultsFor = (serial: string) =>
 		data?.phones.find((phone) => phone.serial === serial)?.policy?.check
@@ -70,8 +73,27 @@ export function MonitorAlerts() {
 					onRetry={reload}
 				/>
 			)}
-			{!data && !error && <Skeleton height={104} />}
-			{alerts.length > 0 && (
+			{isLate && !error && (
+				<div className="late-alerts">
+					{!data ? (
+						<Skeleton height={20} width={220} />
+					) : alerts.length === 0 ? (
+						<span className="muted">Nothing else needs attention</span>
+					) : (
+						<Button
+							size="sm"
+							icon={<CircleAlert size={14} />}
+							aria-expanded={isOpen}
+							onClick={() => setOpen(!isOpen)}
+						>
+							{alerts.length === 1
+								? "1 thing needs attention"
+								: `${alerts.length} things need attention`}
+						</Button>
+					)}
+				</div>
+			)}
+			{alerts.length > 0 && (!isLate || isOpen) && (
 				<Section
 					title="What needs attention"
 					count={alerts.length}

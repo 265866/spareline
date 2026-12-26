@@ -79,7 +79,7 @@ export function PhonesPage({ recent }: { recent: DeviceEventView[] }) {
 			)}
 			{(hasPhones && hasStatus) || isLate ? (
 				<>
-					<MonitorAlerts />
+					<MonitorAlerts isLate={isLate} />
 					{list?.length === 0 && (
 						<EmptyState icon={<Smartphone size={32} />} title="No phones yet">
 							Plug a phone into the host with USB debugging on. It appears here
