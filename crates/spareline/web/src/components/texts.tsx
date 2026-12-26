@@ -102,13 +102,16 @@ function Text({
 	return (
 		<li className="text" data-fresh={isFresh || undefined}>
 			<div className="text-from">
-				<RelativeTime
-					className="muted"
-					at={message.receivedAt}
-					exact="short"
-					titlePrefix="Received"
-				/>
-				<Stored message={message} />
+				<div className="text-times">
+					{" "}
+					<RelativeTime
+						className="muted"
+						at={message.receivedAt}
+						exact="short"
+						titlePrefix="Received"
+					/>
+					<Stored message={message} />
+				</div>{" "}
 				<b>{sender(message.from)}</b>
 				{showNumber && <To message={message} />}
 			</div>

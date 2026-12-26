@@ -391,6 +391,13 @@
 	overflow-wrap: anywhere;
 }
 
+.text-times {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--pg-space-3);
+	font-size: var(--pg-fs-table);
+}
+
 .text-from b,
 .text-main > b {
 	font-weight: 500;
@@ -462,6 +469,10 @@
 		align-items: baseline;
 		gap: 0 var(--pg-space-3);
 		width: auto;
+	}
+
+	.text-times {
+		width: 100%;
 	}
 }
 
