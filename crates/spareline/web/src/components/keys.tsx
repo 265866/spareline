@@ -1,157 +1,220 @@
-import { Copy, KeyRound, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
-import { type ApiKeyView, api, useResource } from "../api";
-import { ago } from "../format";
+import { KeyRound, Trash2 } from "lucide-react";
+import {
+	Button,
+	Callout,
+	CodeText,
+	CopyButton,
+	confirm,
+	ErrorState,
+	FormField,
+	List,
+	ListRow,
+	MetaRow,
+	Section,
+	Select,
+	TextField,
+	toast,
+} from "pergola";
+import { type FormEvent, useEffect, useState } from "react";
+import { type ApiKeyView, useResource } from "../api";
+import {
+	CREATE,
+	createKey,
+	dismissLostKey,
+	KEYS,
+	type Keys,
+	lostKey,
+	newKeys,
+	revokeKey,
+	type Scope,
+} from "../key-actions";
+import * as shapes from "../shapes";
+import { dismissTask, useTask } from "../tasks";
+import { Ago } from "./when";
+
+const SCOPES = [
+	{ value: "read", label: "Read only" },
+	{ value: "full", label: "Full" },
+] as const satisfies { value: Scope; label: string }[];
+
+function askToRevoke(key: ApiKeyView): void {
+	void confirm({
+		title: `Revoke "${key.name}" (${key.prefix}…)?`,
+		body: "Scripts using it stop working at once.",
+		action: "Revoke key",
+		tone: "danger",
+		onConfirm: () => revokeKey(key),
+	});
+}
+
+// A creation whose answer was lost, once the list was read again.
+function LostKeyNote() {
+	const lost = lostKey.use();
+	if (!lost) return null;
+	const { name, found } = lost;
+	return (
+		<Callout
+			tone="warning"
+			announce="soon"
+			title={
+				found.length > 0
+					? `A key may have been created, and its value was lost`
+					: `Nobody knows whether "${name}" was created`
+			}
+			action={
+				<Button size="sm" onClick={dismissLostKey}>
+					I have looked
+				</Button>
+			}
+		>
+			{found.length > 0 ? (
+				<>
+					New since you tried:{" "}
+					{found.map((key) => `"${key.name}" (${key.prefix}…)`).join(", ")}. If
+					nobody else made it, revoke it, then create another.
+				</>
+			) : (
+				"No new key is in the list. Look again in a moment before you create another."
+			)}
+		</Callout>
+	);
+}
 
 // Creating, listing, and revoking API keys. A new key is shown once.
-export function ApiKeys() {
-	const keys = useResource<{ keys: ApiKeyView[] }>("/api-keys", 60_000);
+export function ApiKeys({ isSeen }: { isSeen: () => boolean }) {
+	const keys = useResource<Keys>(KEYS, shapes.apiKeys, 60_000);
 	const [name, setName] = useState("");
-	const [scope, setScope] = useState<"read" | "full">("read");
-	const [created, setCreated] = useState<{ key: string; name: string } | null>(
-		null,
+	const [scope, setScope] = useState<Scope>("read");
+	const { running, error, unclear } = useTask(CREATE);
+	const created = newKeys.use();
+	const lost = lostKey.use();
+	useEffect(
+		() => () => {
+			newKeys.set([]);
+			if (!lostKey.get()) dismissTask(CREATE);
+		},
+		[],
 	);
-	const [error, setError] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
 
-	const create = async (event: FormEvent) => {
+	const create = (event: FormEvent) => {
 		event.preventDefault();
-		setBusy(true);
-		setError(null);
-		try {
-			const result = await api<{ key: string; apiKey: ApiKeyView }>(
-				"/api-keys",
-				{ method: "POST", body: { name, scope } },
-			);
-			setCreated({ key: result.key, name: result.apiKey.name });
-			setName("");
-			keys.reload();
-		} catch (reason) {
-			setError(reason instanceof Error ? reason.message : String(reason));
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	const revoke = async (key: ApiKeyView) => {
-		if (
-			!window.confirm(
-				`Revoke "${key.name}" (${key.prefix}…)? Scripts using it stop working at once.`,
-			)
-		)
-			return;
-		try {
-			await api(`/api-keys/${key.id}`, { method: "DELETE" });
-			keys.reload();
-		} catch (reason) {
-			setError(reason instanceof Error ? reason.message : String(reason));
-		}
+		void createKey(
+			{ name, scope },
+			{
+				isSeen,
+				done: ({ apiKey }) => {
+					setName((now) => (now === name ? "" : now));
+					if (!isSeen())
+						toast({
+							tone: "warning",
+							about: CREATE,
+							title: `Key "${apiKey.name}" created`,
+							detail: "It is shown once, on the Settings page.",
+							action: { id: "open", label: "Show it", href: "/settings" },
+						});
+				},
+			},
+		);
 	};
 
 	const active = keys.data?.keys.filter((key) => !key.revokedAt) ?? [];
 	return (
-		<section className="flex flex-col gap-3 rounded-xl border bg-white p-4 dark:bg-zinc-900">
-			<div>
-				<h2 className="font-medium">API keys</h2>
-				<p className="text-sm text-zinc-500 dark:text-zinc-400">
+		<Section title="API keys" frame="padded">
+			<div className="form">
+				<p className="muted">
 					For scripts: send a key as{" "}
-					<code className="font-mono">Authorization: Bearer &lt;key&gt;</code>.
-					A read key can read texts, events, and the inventory; a full key can
+					<CodeText look="chip">Authorization: Bearer &lt;key&gt;</CodeText>. A
+					read key can read texts, events, and the inventory; a full key can
 					also edit, set phones up, and open screens. Keys cannot manage keys or
 					passwords.
 				</p>
-			</div>
-			{created && (
-				<div
-					role="status"
-					className="flex flex-col gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
-				>
-					<span>
-						Key "{created.name}" created. Copy it now: it is not shown again.
-					</span>
-					<span className="flex items-center gap-2">
-						<code className="break-all font-mono text-xs">{created.key}</code>
-						<button
-							type="button"
-							title="Copy the key"
-							onClick={() => void navigator.clipboard.writeText(created.key)}
-							className="shrink-0 rounded-md border p-1 hover:bg-white/60 dark:hover:bg-zinc-800"
-						>
-							<Copy size={14} />
-						</button>
-					</span>
-				</div>
-			)}
-			<form onSubmit={create} className="flex flex-wrap items-end gap-2">
-				<label className="flex flex-col gap-1 text-sm">
-					Name
-					<input
-						required
-						maxLength={64}
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-						placeholder="What uses it"
-						className="w-56 rounded-md border bg-transparent px-3 py-1.5 outline-none focus:border-sky-500"
-					/>
-				</label>
-				<label className="flex flex-col gap-1 text-sm">
-					Access
-					<select
-						value={scope}
-						onChange={(event) =>
-							setScope(event.target.value as "read" | "full")
-						}
-						className="rounded-md border bg-transparent px-2 py-1.5"
+				{created.map(({ key, apiKey }) => (
+					<Callout
+						key={apiKey.id}
+						tone="ok"
+						announce="soon"
+						title={`Key "${apiKey.name}" created. Copy it now: it is not shown again.`}
+						action={<CopyButton value={key} label="Copy the key" showLabel />}
 					>
-						<option value="read">Read only</option>
-						<option value="full">Full</option>
-					</select>
-				</label>
-				<button
-					type="submit"
-					disabled={busy}
-					className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-				>
-					<KeyRound size={14} /> Create key
-				</button>
-			</form>
-			{error && (
-				<p role="alert" className="text-sm text-red-600">
-					{error}
-				</p>
-			)}
-			{keys.error && (
-				<p className="text-sm text-red-600">
-					Could not load keys: {keys.error}
-				</p>
-			)}
-			{active.length > 0 && (
-				<ul className="divide-y rounded-lg border text-sm">
-					{active.map((key) => (
-						<li
-							key={key.id}
-							className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
-						>
-							<span className="font-medium">{key.name}</span>
-							<code className="font-mono text-xs text-zinc-500">
-								{key.prefix}…
-							</code>
-							<span className="text-xs text-zinc-500">
-								{key.scope === "read" ? "read only" : "full"} · {key.user} ·{" "}
-								{key.lastUsedAt ? `used ${ago(key.lastUsedAt)}` : "never used"}
-							</span>
-							<button
-								type="button"
-								onClick={() => void revoke(key)}
-								title="Revoke this key"
-								className="ml-auto inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800"
-							>
-								<Trash2 size={12} /> Revoke
-							</button>
-						</li>
-					))}
-				</ul>
-			)}
-		</section>
+						<CodeText selectAll>{key}</CodeText>
+					</Callout>
+				))}
+				<LostKeyNote />
+				<form onSubmit={create} className="form-row">
+					<div className="form-name">
+						<FormField label="Name">
+							<TextField
+								required
+								maxLength={64}
+								placeholder="What uses it"
+								value={name}
+								onValueChange={setName}
+							/>
+						</FormField>
+					</div>
+					<div>
+						<FormField label="Access">
+							<Select value={scope} onChange={setScope} options={SCOPES} />
+						</FormField>
+					</div>
+					<Button
+						type="submit"
+						variant="primary"
+						icon={<KeyRound size={14} />}
+						busy={running}
+						disabled={lost !== null}
+					>
+						Create key
+					</Button>
+				</form>
+				{error && <Callout tone="danger">{error}</Callout>}
+				{unclear && (
+					<Callout tone="warning" announce="soon">
+						{unclear}
+					</Callout>
+				)}
+				{keys.error && (
+					<ErrorState
+						look="line"
+						title="Could not load keys"
+						error={keys.error}
+						onRetry={keys.reload}
+					/>
+				)}
+				{active.length > 0 && (
+					<List framed label="API keys">
+						{active.map((key) => (
+							<ListRow
+								key={key.id}
+								title={key.name}
+								tags={<CodeText muted>{`${key.prefix}…`}</CodeText>}
+								detail={
+									<MetaRow>
+										{key.scope === "read" ? "read only" : key.scope}
+										{key.user}
+										{key.lastUsedAt ? (
+											<span>
+												used <Ago at={key.lastUsedAt} label="Last used" />
+											</span>
+										) : (
+											"never used"
+										)}
+									</MetaRow>
+								}
+								actions={
+									<Button
+										size="sm"
+										icon={<Trash2 size={12} />}
+										onClick={() => askToRevoke(key)}
+									>
+										Revoke
+									</Button>
+								}
+							/>
+						))}
+					</List>
+				)}
+			</div>
+		</Section>
 	);
 }

@@ -1,13 +1,27 @@
+import { CircleAlert, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
 import {
-	AlertTriangle,
-	CircleAlert,
-	RefreshCw,
-	ShieldCheck,
-	Wand2,
-} from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
-import { api, type StatusView } from "../api";
-import { ago } from "../format";
+	Button,
+	Callout,
+	CodeText,
+	ErrorState,
+	List,
+	MetaRow,
+	Section,
+	SeverityTag,
+	Skeleton,
+	useFormat,
+} from "pergola";
+import { useState } from "react";
+import type { AlertView } from "../api-types";
+import {
+	type Action,
+	act,
+	actionKey,
+	askToSetUp,
+	dismissAction,
+	useFailure,
+	useIsAsking,
+} from "../phone-actions";
 import {
 	alertText,
 	bannerAlerts,
@@ -15,269 +29,271 @@ import {
 	provisionNote,
 	safetyStatus,
 } from "../phone-status";
+import { useStatus } from "../status";
+import { type Task, useTask } from "../tasks";
+import { Ago } from "./when";
 
-// One /status poll shared by the alert banner and every phone card.
-const store = {
-	data: undefined as StatusView | undefined,
-	error: null as string | null,
-	listeners: new Set<() => void>(),
-	timer: undefined as ReturnType<typeof setInterval> | undefined,
-	version: 0,
-};
-
-function loadStatus(): void {
-	api<StatusView>("/status")
-		.then((data) => {
-			store.data = data;
-			store.error = null;
-		})
-		.catch((reason: unknown) => {
-			store.error = reason instanceof Error ? reason.message : String(reason);
-		})
-		.finally(() => {
-			store.version++;
-			for (const listener of store.listeners) listener();
-		});
+// One alert in one line, or two where the page is narrow. A sentence that
+// does not fit is cut, and pressing it shows all of it.
+function Alert({ alert, text }: { alert: AlertView; text: string }) {
+	const [isOpen, setOpen] = useState(false);
+	return (
+		<li className="alert" data-severity={alert.severity}>
+			<CircleAlert size={15} />
+			<button
+				type="button"
+				className="alert-text"
+				aria-expanded={isOpen}
+				title={text}
+				onClick={() => setOpen(!isOpen)}
+			>
+				{text}
+			</button>
+			<span className="alert-facts">
+				<SeverityTag severity={alert.severity} />
+				<CodeText muted overflow="nowrap">
+					{alert.serial}
+				</CodeText>
+				<Ago at={alert.since} label="Since" />
+			</span>
+		</li>
+	);
 }
-
-function subscribe(listener: () => void): () => void {
-	store.listeners.add(listener);
-	if (store.listeners.size === 1) {
-		loadStatus();
-		store.timer = setInterval(loadStatus, 15_000);
-		window.addEventListener("device-event", loadStatus);
-	}
-	return () => {
-		store.listeners.delete(listener);
-		if (store.listeners.size === 0) {
-			clearInterval(store.timer);
-			window.removeEventListener("device-event", loadStatus);
-		}
-	};
-}
-
-function useStatus() {
-	useSyncExternalStore(subscribe, () => store.version);
-	return { data: store.data, error: store.error, reload: loadStatus };
-}
-
-const SEVERITY_COLOR = {
-	critical: "text-red-700 dark:text-red-400",
-	warning: "text-amber-700 dark:text-amber-400",
-	info: "text-zinc-600 dark:text-zinc-300",
-} as const;
 
 // Shown at the top of the Phones page only while there are alerts the phone
-// cards do not already show: red when any is critical, amber otherwise.
-export function MonitorAlerts() {
-	const monitor = useStatus();
+// cards do not already show. When they come after the phones, they take the
+// one line that was kept for them, and open from there, so nothing moves
+// under a finger.
+export function MonitorAlerts({ isLate }: { isLate: boolean }) {
+	const [isOpen, setOpen] = useState(false);
+	const { data, error, reload } = useStatus();
 	const resultsFor = (serial: string) =>
-		monitor.data?.phones.find((phone) => phone.serial === serial)?.policy?.check
+		data?.phones.find((phone) => phone.serial === serial)?.policy?.check
 			?.results;
-	const alerts = bannerAlerts(monitor.data?.alerts ?? [], resultsFor);
-	if (monitor.error)
-		return (
-			<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
-				Could not load the phone status: {monitor.error}
-			</div>
-		);
-	if (alerts.length === 0) return null;
-	const critical = alerts.some((alert) => alert.severity === "critical");
+	const alerts = bannerAlerts(data?.alerts ?? [], resultsFor);
 	return (
-		<section
-			className={`flex gap-3 rounded-lg border p-3 text-sm ${
-				critical
-					? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
-					: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-			}`}
-		>
-			<AlertTriangle size={18} className="mt-0.5 shrink-0" />
-			<div className="flex flex-col gap-1">
-				<h2 className="font-semibold">
-					{alerts.length === 1
-						? "1 thing needs attention"
-						: `${alerts.length} things need attention`}
-				</h2>
-				<ul className="flex flex-col gap-1">
-					{alerts.map((alert) => (
-						<li key={alert.key}>
-							<span className="font-mono text-xs">{alert.serial}</span>{" "}
-							{alertText(alert, resultsFor(alert.serial))}
-						</li>
-					))}
-				</ul>
-			</div>
-		</section>
+		<>
+			{error && (
+				<ErrorState
+					look="line"
+					title="Could not load the phone status"
+					error={error}
+					onRetry={reload}
+				/>
+			)}
+			{isLate && (data || !error) && (
+				<div className="late-alerts">
+					{!data ? (
+						<Skeleton height={20} width={220} />
+					) : alerts.length === 0 ? (
+						<span className="muted">
+							Nothing else needs attention{error && ", as last read"}
+						</span>
+					) : (
+						<Button
+							size="sm"
+							icon={<CircleAlert size={14} />}
+							aria-expanded={isOpen}
+							onClick={() => setOpen(!isOpen)}
+						>
+							{alerts.length === 1
+								? "1 thing needs attention"
+								: `${alerts.length} things need attention`}
+							{error && ", as last read"}
+						</Button>
+					)}
+				</div>
+			)}
+			{alerts.length > 0 && (!isLate || isOpen) && (
+				<Section
+					title="What needs attention"
+					count={alerts.length}
+					stale={error !== null}
+				>
+					<List label="What needs attention">
+						{alerts.map((alert) => (
+							<Alert
+								key={alert.key}
+								alert={alert}
+								text={alertText(alert, resultsFor(alert.serial))}
+							/>
+						))}
+					</List>
+				</Section>
+			)}
+		</>
 	);
-}
-
-function formatBytes(bytes: number): string {
-	if (bytes < 1000) return `${bytes} B`;
-	if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`;
-	return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
-function useAction(serial: string, reload: () => void) {
-	const [running, setRunning] = useState<"check" | "provision" | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const run = async (action: "check" | "provision") => {
-		setRunning(action);
-		setError(null);
-		try {
-			// A JSON body makes the request one a cross-site form cannot send.
-			await api(`/phones/${encodeURIComponent(serial)}/${action}`, {
-				method: "POST",
-				body: {},
-			});
-		} catch (reason) {
-			setError(reason instanceof Error ? reason.message : String(reason));
-		} finally {
-			setRunning(null);
-			reload();
-		}
-	};
-	return { running, error, run };
-}
-
-function ActionButton({
-	onClick,
-	busy,
-	disabled,
-	icon,
-	children,
-	title,
-}: {
-	onClick: () => void;
-	busy: boolean;
-	disabled?: boolean;
-	icon: React.ReactNode;
-	children: React.ReactNode;
-	title: string;
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={busy || disabled}
-			title={title}
-			className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50 dark:hover:bg-zinc-800"
-		>
-			{busy ? <RefreshCw size={12} className="animate-spin" /> : icon}
-			{children}
-		</button>
-	);
-}
-
-function setupConfirm(profile: {
-	name: string;
-	setUp: string[];
-	removesApps: boolean;
-}): string {
-	const removes = profile.removesApps;
-	return `Set up this phone with the ${profile.name} profile?
-
-${profile.setUp.map((line) => `- ${line}`).join("\n")}${removes ? "\n\nRemoving an app deletes its data. The app can be reinstalled later, but its data cannot be restored." : ""}`;
 }
 
 // The monitor's part of a phone card: the data alarm, "Policy OK" or only
 // the rules the phone fails, and Set up phone while it is not set up yet.
-export function PhoneMonitor({ serial }: { serial: string }) {
+export function PhoneMonitor({
+	serial,
+	title,
+}: {
+	serial: string;
+	title: string;
+}) {
 	const monitor = useStatus();
+	const format = useFormat();
+	const checking = useTask(actionKey(serial, "check"));
+	const provisioning = useTask(actionKey(serial, "provision"));
+	const isAsking = useIsAsking(serial);
+	if (!monitor.data && !monitor.error) return <Skeleton height={28} />;
 	const entry = monitor.data?.phones.find((phone) => phone.serial === serial);
-	const policy = entry?.policy ?? null;
-	const action = useAction(serial, monitor.reload);
 	const profile = monitor.data?.profile ?? null;
 	if (!entry || !profile) return null;
+	const policy = entry.policy;
 	const check = policy?.check;
 	const status = safetyStatus(check);
 	const over = check?.usage.filter((sim) => sim.over) ?? [];
 	const provision = policy?.provision;
 	const note = provisionNote(provision);
-	const online = entry.status === "online";
-	const settingUp =
-		action.running === "provision" || policy?.busy === "provision";
+	const isOnline = entry.status === "online";
+	const isIdle =
+		![checking, provisioning].some((task) => task.running || task.unclear) &&
+		!isAsking;
+	const isSettingUp = provisioning.running || policy?.busy === "provision";
 	const showSetup =
-		settingUp || (online && check != null && needsSetup(check.results));
+		isSettingUp || (isOnline && check != null && needsSetup(check.results));
 	return (
-		<div className="flex flex-col gap-2">
+		<div className="monitor">
 			{policy?.dataAlarm && (
-				<div className="flex gap-2 rounded-lg bg-red-600 p-3 text-sm text-white">
-					<AlertTriangle size={18} className="shrink-0" />
-					<span>
-						Mobile data used:{" "}
-						{over
-							.map(
-								(sim) =>
-									`SIM ${sim.slot === null ? `sub ${sim.subId}` : sim.slot + 1} ${formatBytes(sim.rx + sim.tx)}`,
-							)
-							.join(", ")}{" "}
-						in 24 h. Data was turned off again.
-					</span>
-				</div>
+				<Callout tone="danger" solid>
+					Mobile data used:{" "}
+					{over
+						.map(
+							(sim) =>
+								`SIM ${sim.slot === null ? `sub ${sim.subId}` : sim.slot + 1} ${format.bytes(sim.rx + sim.tx)}`,
+						)
+						.join(", ")}{" "}
+					in 24 h. Data was turned off again.
+				</Callout>
 			)}
-			<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-				{status.kind === "unchecked" ? (
-					<span className="text-zinc-400">Policy not checked yet</span>
-				) : status.kind === "ok" ? (
-					<span
-						className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400"
-						title={`All ${status.rules} rules pass · checked ${ago(status.at)}`}
-					>
-						<ShieldCheck size={15} /> Policy OK
-					</span>
-				) : (
-					<span className="font-medium">
-						Policy: {status.problems.length} problem
-						{status.problems.length === 1 ? "" : "s"}
-					</span>
-				)}
-				<span className="flex gap-1">
-					<ActionButton
-						onClick={() => action.run("check")}
-						busy={action.running === "check" || policy?.busy === "check"}
-						disabled={!online || action.running !== null}
+			<div className="monitor-line">
+				<MetaRow>
+					{status.kind === "unchecked" ? (
+						<span className="muted">Policy not checked yet</span>
+					) : status.kind === "ok" ? (
+						<span className="policy-ok">
+							<ShieldCheck size={15} /> Policy OK
+						</span>
+					) : (
+						<b>
+							Policy: {status.problems.length} problem
+							{status.problems.length === 1 ? "" : "s"}
+						</b>
+					)}
+					{status.kind === "ok" && (
+						<span className="muted">{status.rules} rules pass</span>
+					)}
+					{check && (
+						<span className="muted">
+							checked <Ago at={check.at} label="Checked" />
+						</span>
+					)}
+				</MetaRow>
+				<span className="monitor-actions">
+					<Button
+						size="sm"
 						icon={<RefreshCw size={12} />}
-						title={`Check every rule now${check ? ` (last checked ${ago(check.at)})` : ""}`}
+						busy={checking.running || policy?.busy === "check"}
+						disabled={!isOnline || !isIdle}
+						title="Check every rule now"
+						onClick={() => act(serial, "check")}
 					>
 						Check now
-					</ActionButton>
+					</Button>
 					{showSetup && (
-						<ActionButton
-							onClick={() => {
-								if (window.confirm(setupConfirm(profile)))
-									void action.run("provision");
-							}}
-							busy={settingUp}
-							disabled={!online || action.running !== null}
+						<Button
+							size="sm"
 							icon={<Wand2 size={12} />}
-							title={`Apply the ${profile.name} profile, then verify`}
+							busy={isSettingUp || isAsking}
+							disabled={!isOnline || !isIdle}
+							title={`Apply the ${profile.name} profile, then check every rule`}
+							onClick={() => void askToSetUp({ serial, title })}
 						>
 							Set up phone
-						</ActionButton>
+						</Button>
 					)}
 				</span>
 			</div>
 			{status.kind === "problems" && (
-				<ul className="flex flex-col gap-1 text-sm">
+				<ul className="problems">
 					{status.problems.map((problem) => (
-						<li
-							key={problem.id}
-							className={`flex gap-1.5 ${SEVERITY_COLOR[problem.severity]}`}
-						>
-							<CircleAlert size={15} className="mt-0.5 shrink-0" />
+						<li key={problem.id} data-severity={problem.severity}>
+							<CircleAlert size={15} />
 							<span>{problem.text}</span>
 						</li>
 					))}
 				</ul>
 			)}
-			{note && (
-				<span className="text-xs text-red-600" title={provision?.at}>
-					{note}
-				</span>
+			{note && provision && (
+				<p className="failed">
+					{note} (<Ago at={provision.at} label="Set up" />)
+				</p>
 			)}
-			{action.error && (
-				<span className="text-xs text-red-600">{action.error}</span>
-			)}
+			<ActionNote
+				action="check"
+				serial={serial}
+				task={checking}
+				shown={check ?? null}
+			/>
+			<ActionNote
+				action="provision"
+				serial={serial}
+				task={provisioning}
+				shown={provision ?? null}
+			/>
 		</div>
+	);
+}
+
+// How the last check or set-up somebody asked for ended, where the card does
+// not say it already.
+function ActionNote({
+	action,
+	serial,
+	task: { running, error, unclear },
+	shown,
+}: {
+	action: Action;
+	serial: string;
+	task: Task;
+	// The report the phone's status has.
+	shown: { at: string; error: string | null } | null;
+}) {
+	const key = actionKey(serial, action);
+	const failure = useFailure(key);
+	const isTold =
+		failure !== undefined &&
+		shown?.at === failure.at &&
+		shown.error === failure.reason;
+	const text = error ?? unclear;
+	return (
+		<>
+			{failure && !isTold && (
+				<Callout
+					tone="danger"
+					look="line"
+					announce="soon"
+					onDismiss={() => dismissAction(key)}
+				>
+					{action === "check" ? "The check failed" : "Set up failed"} (
+					<Ago at={failure.at} label="Started" />
+					): {failure.reason}
+				</Callout>
+			)}
+			{text && (
+				<Callout
+					tone={error ? "danger" : "warning"}
+					look="line"
+					announce="soon"
+					onDismiss={running ? undefined : () => dismissAction(key)}
+				>
+					{text}
+				</Callout>
+			)}
+		</>
 	);
 }

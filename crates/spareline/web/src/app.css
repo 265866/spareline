@@ -1,16 +1,714 @@
-@import "tailwindcss";
+@import "pergola/layers.css";
+@import "pergola/styles.css";
+@import "pergola/fonts.css";
 
-@theme {
-	--font-sans:
-		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-	--font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+/* The UI uses Pergola's base theme as it is. What follows is for what only
+   this UI shows, in Pergola's colors and sizes. */
+@layer base {
+	*,
+	::before,
+	::after {
+		box-sizing: border-box;
+	}
 }
 
-@layer base {
-	body {
-		@apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+.no-start {
+	padding: var(--pg-space-7) var(--pg-gutter);
+}
+
+.no-start a {
+	color: var(--pg-accent);
+}
+
+.starting {
+	display: grid;
+	place-items: center;
+	min-height: 100dvh;
+}
+
+/* ---------- The frame ---------- */
+
+/* As tall before the first answer, so the links below never move. */
+.sidebar-status {
+	display: flex;
+	min-height: calc(2 * 1.45em + var(--pg-space-1) + var(--pg-space-3));
+	flex-direction: column;
+	gap: var(--pg-space-1);
+	padding: 0 var(--pg-space-2) var(--pg-space-3);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-meta);
+}
+
+.folded-status {
+	display: grid;
+	justify-items: center;
+	gap: var(--pg-space-2);
+	padding-bottom: var(--pg-space-3);
+}
+
+.folded-status > span {
+	padding: var(--pg-space-1);
+}
+
+.adb-banner {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--pg-space-3);
+	padding: var(--pg-space-2) var(--pg-gutter);
+	border-bottom: 1px solid var(--pg-danger-border);
+	background: var(--pg-danger-soft);
+	color: var(--pg-danger-text);
+	font-size: var(--pg-fs-body);
+	overflow-wrap: anywhere;
+}
+
+.account {
+	display: flex;
+	padding-inline-start: var(--pg-space-2);
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--pg-space-1);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-meta);
+	overflow-wrap: anywhere;
+}
+
+/* ---------- Words and forms ---------- */
+
+.muted {
+	margin: 0;
+	color: var(--pg-text-muted);
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--pg-space-3);
+}
+
+.form-row,
+.form > .pg-callout,
+.form > .pg-list {
+	width: 100%;
+}
+
+.form-name {
+	flex: 0 1 280px;
+}
+
+.form-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--pg-space-3);
+}
+
+.bullets {
+	margin: 0;
+	padding-inline-start: 1.2em;
+	list-style: disc;
+}
+
+.failed {
+	margin: 0;
+	color: var(--pg-danger-text);
+	font-size: var(--pg-fs-table);
+}
+
+.warned {
+	color: var(--pg-warning-text);
+	font-size: var(--pg-fs-table);
+}
+
+.number {
+	color: var(--pg-text);
+	font-weight: 500;
+	text-decoration: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.number:hover {
+	text-decoration: underline;
+}
+
+/* ---------- Phones ---------- */
+
+.phones {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+	align-items: start;
+	gap: var(--pg-space-4);
+}
+
+.phone,
+.monitor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-3);
+}
+
+.monitor {
+	gap: var(--pg-space-2);
+}
+
+.monitor-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--pg-space-2);
+}
+
+.monitor-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.policy-ok {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--pg-ok-text);
+	font-weight: 500;
+}
+
+.problems {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--pg-fs-body);
+	overflow-wrap: anywhere;
+}
+
+.problems > li {
+	display: flex;
+	gap: 6px;
+	color: var(--pg-text);
+}
+
+.problems > li[data-severity="critical"] {
+	color: var(--pg-danger-text);
+}
+
+.problems > li[data-severity="warning"] {
+	color: var(--pg-warning-text);
+}
+
+.problems svg {
+	flex: none;
+	margin-top: 2px;
+}
+
+.battery {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--pg-space-3);
+	font-variant-numeric: tabular-nums;
+}
+
+.battery > span {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--pg-space-1);
+}
+
+.battery [data-bad] {
+	color: var(--pg-danger-text);
+	font-weight: 500;
+}
+
+.sim {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	font-size: var(--pg-fs-body);
+}
+
+.service {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--pg-space-2);
+}
+
+.signal {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+}
+
+.signal > span {
+	width: 4px;
+	height: 5px;
+	border-radius: 1px;
+	background: var(--pg-line-hover);
+}
+
+.signal > span:nth-child(2) {
+	height: 8px;
+}
+
+.signal > span:nth-child(3) {
+	height: 11px;
+}
+
+.signal > span:nth-child(4) {
+	height: 14px;
+}
+
+.signal > [data-on] {
+	background: var(--pg-text);
+}
+
+.link {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--pg-line-hover);
+	text-underline-offset: 3px;
+}
+
+.link:hover {
+	text-decoration-color: currentColor;
+}
+
+/* ---------- Numbers ---------- */
+
+.where {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	overflow-wrap: anywhere;
+}
+
+.number-card,
+.override,
+.texts {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--pg-space-2);
+}
+
+.texts {
+	gap: var(--pg-space-4);
+}
+
+.override-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--pg-space-2);
+}
+
+.note {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--pg-space-1);
+}
+
+.override-form {
+	align-items: flex-start;
+}
+
+/* On the text's first line, though the buttons are taller than it. */
+.note-pencil,
+.note-add {
+	display: inline-flex;
+	margin-block: -5px;
+}
+
+.note-add {
+	margin-inline-start: calc(-1 * var(--pg-space-2));
+}
+
+.note-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.note-editor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-1);
+	width: 100%;
+	max-width: 560px;
+}
+
+.note-box {
+	flex: 1;
+	min-width: 0;
+	padding: 5px var(--pg-space-2);
+	border: 1px solid var(--pg-input-border);
+	border-radius: var(--pg-radius-md);
+	background: var(--pg-page);
+	color: var(--pg-text);
+	font: inherit;
+	font-size: var(--pg-fs-input);
+	resize: vertical;
+}
+
+.note-box:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 0;
+}
+
+.note-box[aria-invalid] {
+	border-color: var(--pg-danger);
+}
+
+/* ---------- Texts ---------- */
+
+.text {
+	display: flex;
+	gap: var(--pg-space-4);
+	padding: var(--pg-space-3);
+	font-size: var(--pg-fs-body);
+	transition: background-color 1s;
+}
+
+.text + .text {
+	border-top: 1px solid var(--pg-line);
+}
+
+.text[data-fresh] {
+	background: var(--pg-info-soft);
+}
+
+.text-from {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+	width: 224px;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.text-from b,
+.text-main > b {
+	max-width: 100%;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.text-from > .muted {
+	font-size: var(--pg-fs-table);
+}
+
+.text-note {
+	display: block;
+	white-space: pre-wrap;
+}
+
+.text-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--pg-space-2);
+	min-width: 0;
+}
+
+.text-body {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.text-files {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--pg-space-2);
+}
+
+.text-picture {
+	display: block;
+	max-width: 100%;
+	max-height: 256px;
+	border: 1px solid var(--pg-line-strong);
+	border-radius: var(--pg-radius);
+	object-fit: contain;
+}
+
+.text-file {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: var(--pg-space-1) var(--pg-space-2);
+	border: 1px solid var(--pg-line-strong);
+	border-radius: var(--pg-radius);
+	color: var(--pg-text);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.text-file:hover {
+	background: var(--pg-hover);
+}
+
+@container pg-content (max-width: 600px) {
+	.text {
+		flex-direction: column;
+		gap: 6px;
 	}
-	* {
-		@apply border-zinc-200 dark:border-zinc-800;
+
+	.text-from {
+		flex-flow: row wrap;
+		align-items: baseline;
+		gap: 0 var(--pg-space-3);
+		width: auto;
+	}
+}
+
+@media (pointer: coarse) {
+	.number,
+	.text-file {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--pg-space-1);
+		min-height: var(--pg-touch);
+	}
+
+	.note-add {
+		margin-block: 0;
+	}
+
+	/* Pergola keeps 44px free around an icon button. Its icon stays on the
+	   text's first line, */
+	.note-pencil {
+		margin-block: calc((1lh - var(--pg-touch)) / 2);
+	}
+
+	/* the page's side padding is part of that room, so a number fits in the
+	   strip at 320px, */
+	.pg-strip-back {
+		margin-inline-start: calc((var(--pg-control) - var(--pg-touch)) / 2);
+	}
+
+	/* and a button with words, which keeps none, stays off its row's edge. */
+	.pg-row-actions {
+		margin-block: 0;
+	}
+}
+
+/* ---------- Screens ---------- */
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+	gap: var(--pg-space-4);
+}
+
+.view-screen {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: var(--pg-space-2);
+	color: var(--pg-accent);
+	font-weight: 500;
+}
+
+.screen {
+	display: flex;
+	flex-direction: column;
+	gap: var(--pg-space-3);
+}
+
+.screen-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--pg-space-2);
+}
+
+.screen-help {
+	margin: 0;
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-table);
+}
+
+.screen-surface {
+	position: relative;
+	align-self: center;
+	max-width: 100%;
+	padding: var(--pg-space-2);
+	border-radius: var(--pg-radius);
+	background: #000000;
+	box-shadow: 0 0 0 1px var(--pg-line-strong);
+}
+
+.screen-surface:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+/* The whole phone fits between the controls and the bar at the bottom. */
+.screen-surface > canvas {
+	display: block;
+	max-width: 100%;
+	max-height: max(
+		120px,
+		calc(
+			100dvh -
+			var(--screen-top) -
+			var(--pg-bottom-inset) -
+			env(safe-area-inset-bottom) -
+			2 *
+			var(--pg-space-2) -
+			4px
+		)
+	);
+	border-radius: var(--pg-radius-sm);
+	touch-action: none;
+}
+
+.screen-over {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--pg-space-3);
+	padding: var(--pg-space-5);
+	color: #b0b0b0;
+	text-align: center;
+}
+
+/* ---------- Times ---------- */
+
+.when {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: help;
+}
+
+.when:focus-visible {
+	border-radius: var(--pg-radius-sm);
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+/* A finger needs more than a line of text. */
+@media (pointer: coarse) {
+	.when {
+		position: relative;
+	}
+
+	.when::before {
+		position: absolute;
+		inset: -12px -4px;
+		content: "";
+	}
+
+	/* The number under it stays its own, up to its edges. */
+	.text-from a {
+		position: relative;
+		z-index: 1;
+	}
+}
+
+.when-tip {
+	position: fixed;
+	z-index: var(--pg-z-popup);
+	display: grid;
+	grid-template-columns: auto auto;
+	gap: 2px var(--pg-space-2);
+	max-width: calc(100vw - 16px);
+	padding: var(--pg-space-1) var(--pg-space-2);
+	border: 1px solid var(--pg-line-strong);
+	border-radius: var(--pg-radius-sm);
+	background: var(--pg-surface);
+	box-shadow: var(--pg-shadow);
+	color: var(--pg-text);
+	font: 400 var(--pg-fs-meta) / var(--pg-lh-body) var(--pg-font);
+	pointer-events: none;
+}
+
+/* ---------- Alerts ---------- */
+
+.late-alerts {
+	display: flex;
+	align-items: center;
+	height: var(--pg-touch);
+}
+
+.alert {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0 var(--pg-space-2);
+	min-height: var(--pg-row);
+	padding: 5px var(--pg-space-3);
+	font-size: var(--pg-fs-body);
+}
+
+.alert + .alert {
+	border-top: 1px solid var(--pg-line);
+}
+
+.alert > svg {
+	color: var(--pg-warning);
+}
+
+.alert[data-severity="critical"] > svg {
+	color: var(--pg-danger);
+}
+
+.alert[data-severity="info"] > svg {
+	color: var(--pg-text-muted);
+}
+
+.alert-text {
+	overflow: hidden;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--pg-text);
+	font: inherit;
+	font-weight: 500;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.alert-text[aria-expanded="true"] {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.alert-text:focus-visible {
+	border-radius: var(--pg-radius-sm);
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
+}
+
+.alert-facts {
+	display: flex;
+	align-items: center;
+	gap: var(--pg-space-2);
+	color: var(--pg-text-muted);
+	font-size: var(--pg-fs-table);
+}
+
+@container pg-content (max-width: 760px) {
+	.alert {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+
+	.alert-facts {
+		grid-column: 2;
 	}
 }

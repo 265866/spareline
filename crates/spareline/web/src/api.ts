@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-	ApiKeyView,
-	AttachmentView,
-	DeviceEventView,
-	MessagePageView,
-	MessageView,
-	NumberView,
-	PhoneView,
-	StatusView,
-} from "./api-types";
+import { createPollCache, usePoll } from "pergola";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import {
+	mustCount,
+	onSessionEnd,
+	SessionOver,
+	thisPerson,
+	thisSession,
+} from "./account";
+import { begin, isOvertaken, take, tell, topicsOf, wrote } from "./freshness";
+import { BadAnswer, type Shape } from "./shape";
 
 export type {
 	ApiKeyView,
@@ -19,12 +19,11 @@ export type {
 	NumberView,
 	PhoneView,
 	StatusView,
-};
+} from "./api-types";
 
-// Window events re-dispatched from the one EventSource (useDeviceEvents).
-export const MESSAGE_EVENT = "message-event";
-export const STREAM_OPEN_EVENT = "stream-open";
-// A request was refused for want of a session (see useSession).
+// Something changed on the server, so every read on screen is out of date.
+const CHANGED_EVENT = "device-event";
+// The session of this tab was refused (see useSession).
 export const SIGNED_OUT_EVENT = "signed-out";
 
 export class ApiError extends Error {
@@ -36,243 +35,247 @@ export class ApiError extends Error {
 	}
 }
 
-export async function api<T>(
+// A write whose answer does not say what came of it: lost, broken, or about
+// something else than was asked for.
+export class Unclear extends Error {}
+
+export const errorText = (reason: unknown): string =>
+	reason instanceof Error ? reason.message : String(reason);
+
+export type Init = {
+	method?: string;
+	body?: unknown;
+	signal?: AbortSignal;
+	// Milliseconds until the server counts as out of reach. Null waits.
+	limit?: number | null;
+};
+
+// An answer with all of its body, so nothing can stall after it.
+export type Answer = { ok: boolean; status: number; text: string };
+
+const LIMIT_MS = 20_000;
+
+export async function request(
 	path: string,
-	init: { method?: string; body?: unknown } = {},
-): Promise<T> {
-	const response = await fetch(`/api/v1${path}`, {
-		method: init.method ?? "GET",
-		headers:
-			init.body === undefined ? {} : { "content-type": "application/json" },
-		body: init.body === undefined ? undefined : JSON.stringify(init.body),
-	});
-	if (!response.ok) {
-		if (response.status === 401 && path !== "/auth/login")
-			window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+	{ method = "GET", body, signal, limit = LIMIT_MS }: Init = {},
+): Promise<Answer> {
+	signal?.throwIfAborted();
+	// By hand, because AbortSignal.any needs a newer Firefox than the rest.
+	const gone = new AbortController();
+	const giveUp = () => gone.abort();
+	let isLate = false;
+	const timer =
+		limit === null
+			? undefined
+			: setTimeout(() => {
+					isLate = true;
+					giveUp();
+				}, limit);
+	signal?.addEventListener("abort", giveUp);
+	try {
+		const response = await fetch(`/api/v1${path}`, {
+			method,
+			signal: gone.signal,
+			headers: body === undefined ? {} : { "content-type": "application/json" },
+			body: body === undefined ? undefined : JSON.stringify(body),
+		});
 		const text = await response.text();
-		let message = text;
-		try {
-			message = (JSON.parse(text) as { error?: string }).error ?? text;
-		} catch {
-			// Not JSON; keep the text.
-		}
-		throw new ApiError(response.status, message || response.statusText);
+		return {
+			ok: response.ok,
+			status: response.status,
+			text: text || (response.ok ? "" : response.statusText),
+		};
+	} catch (reason) {
+		if (signal?.aborted) throw reason;
+		throw new ApiError(
+			0,
+			isLate
+				? "The server took too long to answer."
+				: "The server cannot be reached.",
+		);
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener("abort", giveUp);
 	}
-	return response.status === 204
-		? (undefined as T)
-		: ((await response.json()) as T);
 }
 
-type Resource<T> = {
+export function jsonOf({ text }: Answer): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new BadAnswer("The server sent an answer this page cannot read.");
+	}
+}
+
+export function refusal(answer: Answer): ApiError {
+	let message = answer.text;
+	try {
+		const { error } = JSON.parse(answer.text) as { error?: unknown };
+		if (typeof error === "string") message = error;
+	} catch {
+		// Not JSON; keep the text.
+	}
+	return new ApiError(
+		answer.status,
+		message || `The server answered with an error (${answer.status}).`,
+	);
+}
+
+// Has the page ask who is signed in (see useSession), when something hints
+// that the session ended.
+export const recheckSession = (): void =>
+	void window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+
+// A refusal of an older session says nothing about this one.
+function refused(session: number): void {
+	if (session === thisSession()) recheckSession();
+}
+
+// Reads what the server answers, once it holds what the page needs. The
+// answer counts only while nothing newer has happened to what it is about:
+// after a write or a newer answer the read starts again, and one of an older
+// session changes nothing.
+export async function api<T>(
+	path: string,
+	shape: Shape<T>,
+	init: { signal?: AbortSignal; limit?: number | null } = {},
+): Promise<T> {
+	const session = thisSession();
+	const topics = topicsOf(path);
+	for (;;) {
+		const began = begin();
+		const answer = await request(path, init);
+		init.signal?.throwIfAborted();
+		if (session !== thisSession())
+			throw new SessionOver("The session ended before the answer came.");
+		if (!answer.ok) {
+			if (answer.status === 401) refused(session);
+			throw refusal(answer);
+		}
+		const value = shape(jsonOf(answer), "");
+		tell(topics, value);
+		if (isOvertaken(topics, began)) continue;
+		take(topics, began);
+		return value;
+	}
+}
+
+// Asks for a change, if what it was asked in still counts. It is done only
+// when `prove` finds in the answer what was asked for. Only a refusal, from
+// 400 to 499, says that nothing changed.
+export async function send<T, Done extends T>(
+	path: string,
+	shape: Shape<T>,
+	prove: (answer: T) => answer is Done,
+	{ turn, ...init }: Init & { method: string; turn: number },
+): Promise<Done> {
+	mustCount(turn);
+	const [session, person] = [thisSession(), thisPerson()];
+	const answer = await request(path, init).catch((reason: unknown) => {
+		wrote(path);
+		throw new Unclear(errorText(reason));
+	});
+	const isRefused = answer.status >= 400 && answer.status < 500;
+	if (!isRefused) wrote(path);
+	if (person !== thisPerson())
+		throw new SessionOver("The session ended before the answer came.");
+	if (answer.status === 401) refused(session);
+	if (isRefused) throw refusal(answer);
+	if (!answer.ok) throw new Unclear(refusal(answer).message);
+	try {
+		const value = shape(jsonOf(answer), "");
+		if (prove(value)) return value;
+	} catch (reason) {
+		if (!(reason instanceof BadAnswer)) throw reason;
+	}
+	throw new Unclear("The server's answer does not confirm it.");
+}
+
+// Every answer read so far, by its path. In memory only.
+export const cache = createPollCache();
+onSessionEnd(() => cache.clear());
+
+export type Resource<T> = {
 	data: T | undefined;
 	error: string | null;
+	// The status of the failed answer: 404, or 0 for a server out of reach.
+	errorStatus: number | null;
 	reload: () => void;
 };
 
-// Fetches `path`, refetches every `intervalMs`, and whenever a device event
-// or a text arrives (see useDeviceEvents).
-export function useResource<T>(path: string, intervalMs = 15_000): Resource<T> {
-	const [data, setData] = useState<T>();
-	const [error, setError] = useState<string | null>(null);
-	const loadNow = useRef(() => {});
-	const reload = useCallback(() => loadNow.current(), []);
-	useEffect(() => {
-		let cancelled = false;
-		const load = () =>
-			api<T>(path)
-				.then((value) => {
-					if (cancelled) return;
-					setData(value);
-					setError(null);
-				})
-				.catch((reason: unknown) => {
-					if (!cancelled)
-						setError(String(reason instanceof Error ? reason.message : reason));
-				});
-		loadNow.current = () => void load();
-		void load();
-		const timer = setInterval(load, intervalMs);
-		const onEvent = () => void load();
-		window.addEventListener("device-event", onEvent);
-		return () => {
-			cancelled = true;
-			clearInterval(timer);
-			window.removeEventListener("device-event", onEvent);
-		};
-	}, [path, intervalMs]);
-	return { data, error, reload };
+// What a hidden tab was told and did not read.
+let missed = false;
+
+// Has every read on screen start anew. In a hidden tab, once it shows.
+export function readAgain(): void {
+	if (document.hidden) missed = true;
+	else window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
-// One EventSource for the whole page, carrying device events and texts. A
-// burst of either makes every useResource refetch once ("device-event"); each
-// text is also re-dispatched as MESSAGE_EVENT, and STREAM_OPEN_EVENT tells
-// message lists to catch up after a reconnect.
-export function useDeviceEvents(): {
-	connected: boolean;
-	recent: DeviceEventView[];
-} {
-	const [connected, setConnected] = useState(false);
-	const [recent, setRecent] = useState<DeviceEventView[]>([]);
-	useEffect(() => {
-		// The stream starts with the newest 20 device events and new texts; on
-		// reconnect the browser sends Last-Event-ID ("<deviceEventId>:<seq>")
-		// and the server resumes both after it.
-		const source = new EventSource(
-			"/api/v1/events?types=device,message&latest=20",
-		);
-		let refetch: ReturnType<typeof setTimeout> | undefined;
-		// One refetch for a burst of events, such as the replay.
-		const refetchSoon = () => {
-			clearTimeout(refetch);
-			refetch = setTimeout(
-				() => window.dispatchEvent(new Event("device-event")),
-				100,
-			);
-		};
-		source.onopen = () => {
-			setConnected(true);
-			window.dispatchEvent(new Event(STREAM_OPEN_EVENT));
-		};
-		source.onerror = () => setConnected(false);
-		source.addEventListener("device", (message) => {
-			const event = JSON.parse(
-				(message as MessageEvent<string>).data,
-			) as DeviceEventView;
-			setRecent((events) => [event, ...events].slice(0, 20));
-			refetchSoon();
-		});
-		source.addEventListener("message", (message) => {
-			const text = JSON.parse(
-				(message as MessageEvent<string>).data,
-			) as MessageView;
-			window.dispatchEvent(
-				new CustomEvent<MessageView>(MESSAGE_EVENT, { detail: text }),
-			);
-			refetchSoon();
-		});
-		return () => {
-			clearTimeout(refetch);
-			source.close();
-		};
-	}, []);
-	return { connected, recent };
+export function readMissed(): void {
+	if (document.hidden || !missed) return;
+	missed = false;
+	window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: "shown" }));
 }
 
-// A live list of texts for `path` (a messages endpoint with its filters):
-// the newest page first, then anything after the cursor whenever a text
-// arrives or the stream reconnects, and older pages on request. The server
-// applies the filters, so a text for another number simply adds nothing.
-export function useMessages(path: string, pageSize = 50) {
-	const [messages, setMessages] = useState<MessageView[]>([]);
-	const [loaded, setLoaded] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [hasOlder, setHasOlder] = useState(false);
-	// Seqs that arrived after the first page, for a brief highlight.
-	const [fresh, setFresh] = useState<ReadonlySet<number>>(new Set());
-	const list = useRef<MessageView[]>([]);
-	const loadOlderNow = useRef(() => {});
-	useEffect(() => {
-		const join = path.includes("?") ? "&" : "?";
-		let cancelled = false;
-		let cursor: number | null = null;
-		let busy = false;
-		let again = false;
-		const show = (next: MessageView[]) => {
-			list.current = next;
-			setMessages(next);
-		};
-		// A text stored before its number was known comes back at a higher seq
-		// once it is; the newer copy replaces the older one.
-		const identity = (m: MessageView) =>
-			`${m.phone}|${m.provider}|${m.providerId}|${m.receivedAt}`;
-		const merge = (incoming: MessageView[], at: "top" | "bottom") => {
-			const known = new Set(list.current.map((m) => m.seq));
-			const added = incoming.filter((m) => !known.has(m.seq));
-			const replaced = new Set(added.map(identity));
-			const rest =
-				at === "top"
-					? list.current.filter((m) => !replaced.has(identity(m)))
-					: list.current;
-			show(at === "top" ? [...added, ...rest] : [...rest, ...added]);
-			return added;
-		};
-		const fail = (reason: unknown) => {
-			if (!cancelled)
-				setError(String(reason instanceof Error ? reason.message : reason));
-		};
-		const catchUp = async (): Promise<void> => {
-			if (cursor === null) return;
-			if (busy) {
-				again = true;
-				return;
-			}
-			busy = true;
-			try {
-				do {
-					again = false;
-					const page: MessagePageView = await api<MessagePageView>(
-						`${path}${join}after=${cursor}&limit=500`,
-					);
-					if (cancelled) return;
-					cursor = page.cursor;
-					const added = merge(page.messages.slice().reverse(), "top");
-					if (added.length > 0)
-						setFresh((set) => new Set([...set, ...added.map((m) => m.seq)]));
-					if (page.messages.length === 500) again = true;
-				} while (again);
-				setError(null);
-			} catch (reason) {
-				fail(reason);
-			} finally {
-				busy = false;
-			}
-		};
-		show([]);
-		setLoaded(false);
-		setError(null);
-		setFresh(new Set());
-		void api<MessagePageView>(`${path}${join}limit=${pageSize}`)
-			.then((page) => {
-				if (cancelled) return;
-				cursor = page.cursor;
-				show(page.messages);
-				setHasOlder(page.messages.length === pageSize);
-				setLoaded(true);
-				return catchUp();
-			})
-			.catch(fail);
-		loadOlderNow.current = () => {
-			const oldest = list.current.at(-1)?.seq;
-			if (oldest === undefined) return;
-			void api<MessagePageView>(
-				`${path}${join}before=${oldest}&limit=${pageSize}`,
-			)
-				.then((page) => {
-					if (cancelled) return;
-					setHasOlder(page.messages.length === pageSize);
-					merge(page.messages, "bottom");
-				})
-				.catch(fail);
-		};
-		const onChange = () => void catchUp();
-		window.addEventListener(MESSAGE_EVENT, onChange);
-		window.addEventListener(STREAM_OPEN_EVENT, onChange);
-		return () => {
-			cancelled = true;
-			window.removeEventListener(MESSAGE_EVENT, onChange);
-			window.removeEventListener(STREAM_OPEN_EVENT, onChange);
-		};
-	}, [path, pageSize]);
-	const loadOlder = useCallback(() => loadOlderNow.current(), []);
-	return { messages, loaded, error, hasOlder, loadOlder, fresh };
+// A poll reads by itself when its tab shows again, unless it read this
+// recently.
+const RECENT_MS = 10_000;
+
+type Shown = { data: unknown; set: (data: unknown) => void };
+const onScreen = new Map<string, Shown>();
+
+// Puts what a write answered into a read, by its path, so no older answer
+// replaces it. A read that is not on screen starts anew when it next is.
+export function confirmed<T>(path: string, change: (data: T) => T): void {
+	const shown = onScreen.get(path);
+	if (shown?.data === undefined) {
+		void cache.invalidate(path).catch(() => {});
+		return;
+	}
+	shown.data = change(shown.data as T);
+	shown.set(shown.data);
 }
 
-// Re-renders every `intervalMs` so relative times stay current.
-export function useNow(intervalMs = 30_000): number {
-	const [now, setNow] = useState(() => Date.now());
+// Fetches `path`, refetches `every` so many milliseconds while the tab
+// shows, and whenever the server says that something changed.
+export function useResource<T>(
+	path: string,
+	shape: Shape<T>,
+	every = 15_000,
+): Resource<T> {
+	const poll = usePoll<T>({
+		key: path,
+		read: ({ signal }) => api(path, shape, { signal, limit: null }),
+		every,
+		cache,
+	});
+	const { data, set, reload } = poll;
+	const checkedAt = useRef(poll.checkedAt);
+	useLayoutEffect(() => {
+		checkedAt.current = poll.checkedAt;
+	}, [poll.checkedAt]);
+	useLayoutEffect(() => {
+		const shown: Shown = { data, set: set as Shown["set"] };
+		onScreen.set(path, shown);
+		return () => {
+			if (onScreen.get(path) === shown) onScreen.delete(path);
+		};
+	}, [path, data, set]);
 	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), intervalMs);
-		return () => clearInterval(timer);
-	}, [intervalMs]);
-	return now;
+		const onChange = (event: Event) => {
+			const justShown = event instanceof CustomEvent;
+			const age = Date.now() - (checkedAt.current ?? 0);
+			if (justShown && age >= RECENT_MS) return;
+			reload().catch(() => {});
+		};
+		window.addEventListener(CHANGED_EVENT, onChange);
+		return () => window.removeEventListener(CHANGED_EVENT, onChange);
+	}, [reload]);
+	return {
+		data,
+		error: poll.error && errorText(poll.error),
+		errorStatus: poll.error instanceof ApiError ? poll.error.status : null,
+		reload: () => void reload().catch(() => {}),
+	};
 }
