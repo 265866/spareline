@@ -16,8 +16,10 @@ import {
 	RouteFocus,
 	StatusDot,
 	StatusLabel,
+	useAppShell,
 } from "pergola";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { StatusView } from "../api";
 import { Ago } from "./when";
 
@@ -62,6 +64,47 @@ function Connection({
 				<StatusLabel tone="warning">Live updates paused</StatusLabel>
 			)}
 		</>
+	);
+}
+
+function Account({
+	name,
+	isFolded,
+	onSignOut,
+}: {
+	name: string;
+	isFolded: boolean;
+	onSignOut: () => void;
+}) {
+	const { setMenuOpen } = useAppShell();
+	const signOut = () => {
+		// Messages wait while a phone's menu is open, and one may say that this
+		// failed. It closes before a question opens, which gives the focus back
+		// to where it was.
+		flushSync(() => setMenuOpen(false));
+		onSignOut();
+	};
+	if (isFolded)
+		return (
+			<IconButton
+				label="Sign out"
+				data-tip="Sign out"
+				icon={<LogOut size={16} />}
+				onClick={signOut}
+			/>
+		);
+	return (
+		<div className="account">
+			<span>Signed in as {name}</span>
+			<Button
+				size="sm"
+				variant="ghost"
+				icon={<LogOut size={14} />}
+				onClick={signOut}
+			>
+				Sign out
+			</Button>
+		</div>
 	);
 }
 
@@ -127,28 +170,9 @@ export function Shell({
 					</div>
 				) : null
 			}
-			sidebarFooter={({ collapsed }) =>
-				collapsed ? (
-					<IconButton
-						label="Sign out"
-						data-tip="Sign out"
-						icon={<LogOut size={16} />}
-						onClick={onSignOut}
-					/>
-				) : (
-					<div className="account">
-						<span>Signed in as {name}</span>
-						<Button
-							size="sm"
-							variant="ghost"
-							icon={<LogOut size={14} />}
-							onClick={onSignOut}
-						>
-							Sign out
-						</Button>
-					</div>
-				)
-			}
+			sidebarFooter={({ collapsed }) => (
+				<Account name={name} isFolded={collapsed} onSignOut={onSignOut} />
+			)}
 			overlays={
 				<>
 					{/* Where the page scrolls to is the router's. */}
