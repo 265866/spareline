@@ -324,8 +324,11 @@
 	margin-block: -5px;
 }
 
+/* Level with the rest of its row. Pergola sees to that only for a button that
+   is right in the cell. */
 .note-add {
 	margin-inline-start: calc(-1 * var(--pg-space-2));
+	vertical-align: middle;
 }
 
 .note-text {
@@ -481,20 +484,9 @@
 	}
 
 	/* Pergola keeps 44px free around an icon button. Its icon stays on the
-	   text's first line, */
+	   text's first line. */
 	.note-pencil {
 		margin-block: calc((1lh - var(--pg-touch)) / 2);
-	}
-
-	/* the page's side padding is part of that room, so a number fits in the
-	   strip at 320px, */
-	.pg-strip-back {
-		margin-inline-start: calc((var(--pg-control) - var(--pg-touch)) / 2);
-	}
-
-	/* and a button with words, which keeps none, stays off its row's edge. */
-	.pg-row-actions {
-		margin-block: 0;
 	}
 }
 
