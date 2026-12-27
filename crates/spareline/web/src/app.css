@@ -324,8 +324,11 @@
 	margin-block: -5px;
 }
 
+/* Level with the rest of its row. Pergola sees to that only for a button that
+   is right in the cell. */
 .note-add {
 	margin-inline-start: calc(-1 * var(--pg-space-2));
+	vertical-align: middle;
 }
 
 .note-text {
