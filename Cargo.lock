@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "spareline"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap",
  "spareline_adb",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "spareline_adb"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "spareline_core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "regex",
  "serde",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "spareline_db"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "spareline_server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "form_urlencoded",
