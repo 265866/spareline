@@ -92,6 +92,8 @@ try {
 		target: "browser",
 		sourcemap: "linked",
 		splitting: true,
+		// No page has a menu in its header. One that comes to need it throws.
+		conditions: ["pergola-no-menu"],
 		naming: {
 			entry: "[name].[ext]",
 			chunk: "assets/[name]-[hash].[ext]",

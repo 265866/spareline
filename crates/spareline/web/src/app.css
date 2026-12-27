@@ -481,20 +481,9 @@
 	}
 
 	/* Pergola keeps 44px free around an icon button. Its icon stays on the
-	   text's first line, */
+	   text's first line. */
 	.note-pencil {
 		margin-block: calc((1lh - var(--pg-touch)) / 2);
-	}
-
-	/* the page's side padding is part of that room, so a number fits in the
-	   strip at 320px, */
-	.pg-strip-back {
-		margin-inline-start: calc((var(--pg-control) - var(--pg-touch)) / 2);
-	}
-
-	/* and a button with words, which keeps none, stays off its row's edge. */
-	.pg-row-actions {
-		margin-block: 0;
 	}
 }
 

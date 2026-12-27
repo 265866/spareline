@@ -15,7 +15,7 @@
         "@yume-chan/scrcpy-decoder-webcodecs": "2.5.3",
         "@yume-chan/stream-extra": "2.6.1",
         "lucide-react": "1.61.0",
-        "pergola": "github:265866/pergola#v0.1.2",
+        "pergola": "github:265866/pergola#v0.1.4",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "typescript": "7.0.2"
