@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2](https://github.com/265866/spareline/compare/v0.3.1...v0.3.2) - 2026-12-27
+
+### Fixed
+
+- *(web)* a tap no longer hits a message that has just appeared ([#54](https://github.com/265866/spareline/pull/54))
+
 ## [0.3.1](https://github.com/265866/spareline/compare/v0.3.0...v0.3.1) - 2026-12-27
 
 ### Other
