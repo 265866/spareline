@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/265866/spareline/compare/v0.2.3...v0.3.0) - 2026-12-27
+
+### Added
+
+- the web app looks and works like the owner's other dashboards ([#51](https://github.com/265866/spareline/pull/51))
+
+### Other
+
+- the web UI sends about 85% less data ([#50](https://github.com/265866/spareline/pull/50))
+
 ## [0.2.3](https://github.com/265866/spareline/compare/v0.2.2...v0.2.3) - 2026-11-23
 
 ### Other
